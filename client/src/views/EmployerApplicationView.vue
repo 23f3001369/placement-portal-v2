@@ -27,7 +27,7 @@
 
     function signOut() {
         logout()
-        router.push({ name: 'welcome' })
+        router.push({ name: 'home' })
     }
 </script>
 
@@ -36,7 +36,7 @@
         <nav class="top-bar">
             <h2 class="brand">Employer — Applications</h2>
             <div class="top-actions">
-                <button class="btn btn-nav" @click="router.push({name: 'employerDashboard'})">Dashboard</button>
+                <button class="btn btn-nav" @click="router.push({name: 'sponsor-home'})">Dashboard</button>
                 <button class="btn btn-logout" @click="signOut">Logout</button>
             </div>
         </nav>
