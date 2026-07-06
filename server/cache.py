@@ -1,14 +1,29 @@
 from flask_redis import FlaskRedis
 import json
+import time
 
-redis = FlaskRedis(decode_responses=True)
+redis_store = FlaskRedis(decode_responses=True)
 
-def cache_get(key):
-    data = redis.get(key)
-    return json.loads(data) if data else None
+def fetch_cached(key):
+    raw = redis_store.get(key)
+    if raw is None:
+        return None
+    try:
+        return json.loads(raw)
+    except (json.JSONDecodeError, TypeError):
+        return None
 
-def cache_set(key, value, ex):
-    redis.set(key, json.dumps(value), ex=ex)
+def store_cached(key, data, ttl_seconds):
+    serialized = json.dumps(data, default=str)
+    redis_store.setex(key, ttl_seconds, serialized)
 
-def cache_delete(*keys):
-    redis.delete(*keys)
+def drop_cache(*keys):
+    if not keys:
+        return
+    redis_store.delete(*keys)
+
+def ping_redis():
+    try:
+        return redis_store.ping()
+    except Exception:
+        return False
