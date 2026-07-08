@@ -1,139 +1,138 @@
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
 import enum
-from werkzeug.security import generate_password_hash, check_password_hash
 
 db = SQLAlchemy()
 
-class AccountRole(enum.Enum):
-    ADMIN = 'admin'
-    CANDIDATE = 'candidate'
-    EMPLOYER = 'employer'
 
-class Account(db.Model):
-    __tablename__ = 'account'
+class IdentityRole(enum.Enum):
+    ROOT = 'root'
+    SEEKER = 'seeker'
+    SPONSOR = 'sponsor'
+
+
+class ReviewMark(enum.Enum):
+    UNCHECKED = 'unchecked'
+    CLEARED = 'cleared'
+    DENIED = 'denied'
+
+
+class OpportunityPhase(enum.Enum):
+    PENDING_REVIEW = 'pending_review'
+    ACTIVE = 'active'
+    FROZEN = 'frozen'
+    DECLINED = 'declined'
+
+
+class RequestStage(enum.Enum):
+    REGISTERED = 'registered'
+    SHORTLISTED = 'shortlisted'
+    INTERVIEW_SET = 'interview_set'
+    REFUSED = 'refused'
+    OFFER_ISSUED = 'offer_issued'
+    OFFER_ACCEPTED = 'offer_accepted'
+    OFFER_DECLINED = 'offer_declined'
+
+
+class Firm(db.Model):
+    __tablename__ = 'firms'
+
     id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(30), unique=False, nullable=False)
+    identity_id = db.Column(db.Integer, db.ForeignKey('identities.id'), nullable=False, unique=True)
+    review_flag = db.Column('review_flag', db.Enum(ReviewMark), nullable=False, default=ReviewMark.UNCHECKED)
+    official_email = db.Column('official_email', db.String(30), nullable=False)
+    overview = db.Column('overview', db.Text, nullable=False)
+    sector = db.Column('sector', db.String(50), nullable=False)
+    region = db.Column('region', db.String(50))
+    web_address = db.Column('web_address', db.String(30))
+    is_blocked = db.Column('is_blocked', db.Boolean, nullable=False, default=False)
+    schema_ver = db.Column('schema_ver', db.Integer, default=2)
+
+    opportunities = db.relationship('Opportunity', backref='sponsor', lazy='dynamic')
+    assignments = db.relationship('Confirmation', backref='sponsor', lazy='select')
+
+
+class Seeker(db.Model):
+    __tablename__ = 'seekers'
+
+    id = db.Column(db.Integer, primary_key=True)
+    identity_id = db.Column(db.Integer, db.ForeignKey('identities.id'), nullable=False, unique=True)
+    grade_avg = db.Column('grade_avg', db.Float, nullable=False)
+    study_field = db.Column('study_field', db.String(20), nullable=False)
+    batch_year = db.Column('batch_year', db.Integer, nullable=False)
+    skill_list = db.Column('skill_list', db.String(300))
+    cv_document = db.Column('cv_document', db.String(100))
+    is_blocked = db.Column('is_blocked', db.Boolean, nullable=False, default=False)
+    schema_ver = db.Column('schema_ver', db.Integer, default=2)
+
+    requests = db.relationship('Request', backref='participant', lazy='dynamic')
+    assignment = db.relationship('Confirmation', backref='participant', uselist=False, lazy='joined')
+
+
+class Identity(db.Model):
+    __tablename__ = 'identities'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(30), nullable=False)
     email = db.Column(db.String(30), unique=True, nullable=False)
-    password_hash = db.Column(db.String(256), nullable=False)
-    role = db.Column(db.Enum(AccountRole), nullable=False, default=AccountRole.CANDIDATE)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    password_digest = db.Column('password_digest', db.String(256), nullable=False)
+    category = db.Column(db.Enum(IdentityRole), nullable=False, default=IdentityRole.SEEKER)
+    created = db.Column('created', db.DateTime, default=datetime.utcnow)
 
-    candidate = db.relationship('Candidate', back_populates='account', uselist=False)
-    employer = db.relationship('Employer', back_populates='account', uselist=False)
-
-    def set_password(self, password):
-        self.password_hash = generate_password_hash(password)
-    
-    def check_password(self, password):
-        return check_password_hash(self.password_hash, password)
+    seeker_ref = db.relationship('Seeker', backref='identity', uselist=False, lazy='joined')
+    sponsor_ref = db.relationship('Firm', backref='identity', uselist=False, lazy='joined')
 
 
-class Candidate(db.Model):
-    __tablename__ = 'candidate'
+class Opportunity(db.Model):
+    __tablename__ = 'opportunities'
+
     id = db.Column(db.Integer, primary_key=True)
-    account_id = db.Column(db.Integer, db.ForeignKey('account.id'), nullable=False, unique=True)
-    gpa = db.Column(db.Float, nullable=False)
-    department = db.Column(db.String(20), nullable=False)
-    grad_year = db.Column(db.Integer, nullable=False)
-    skills = db.Column(db.String(300))
-    resume_file = db.Column(db.String(100))
-    is_suspended = db.Column(db.Boolean, nullable=False, default=False)
-
-    account = db.relationship('Account', back_populates='candidate')
-    enrollments = db.relationship('Enrollment', back_populates='candidate')
-    hiring = db.relationship('HiringRecord', back_populates='candidate', uselist=False)
-
-
-class ApprovalStatus(enum.Enum):
-    PENDING = 'pending'
-    APPROVED = 'approved'
-    REJECTED = 'rejected'
-
-class Employer(db.Model):
-    __tablename__ = 'employer'
-    id = db.Column(db.Integer, primary_key=True)
-    account_id = db.Column(db.Integer, db.ForeignKey('account.id'), nullable=False, unique=True)
-    is_approved = db.Column(db.Enum(ApprovalStatus), nullable=False, default=ApprovalStatus.PENDING)
-    contact_email = db.Column(db.String(30), unique=False, nullable=False)
-    about = db.Column(db.Text, nullable=False)
-    industry = db.Column(db.String(50), nullable=False)
-    location = db.Column(db.String(50))
-    website_link = db.Column(db.String(30))
-    is_suspended = db.Column(db.Boolean, nullable=False, default=False)
-
-    account = db.relationship('Account', back_populates='employer')
-    vacancies = db.relationship('Vacancy', back_populates='employer')
-    hiring_records = db.relationship('HiringRecord', back_populates='employer')
-
-
-class VacancyStatus(enum.Enum):
-    OPEN = 'open'
-    CLOSED = 'closed'
-    PENDING = 'pending'
-    REJECTED = 'rejected'
-    
-class Vacancy(db.Model):
-    __tablename__ = 'vacancy'
-    id = db.Column(db.Integer, primary_key=True)
-    employer_id = db.Column(db.Integer, db.ForeignKey('employer.id'), nullable=False)
-    job_title = db.Column(db.String(100), nullable=False)
+    firm_id = db.Column(db.Integer, db.ForeignKey('firms.id'), nullable=False)
+    role_label = db.Column('role_label', db.String(100), nullable=False)
     description = db.Column(db.Text, nullable=False)
     deadline = db.Column(db.DateTime, nullable=False)
-    required_skills = db.Column(db.String(300), nullable=False)
-    openings_count = db.Column(db.Integer, default=1, nullable=False)
-    status = db.Column(db.Enum(VacancyStatus), nullable=False, default=VacancyStatus.PENDING)
-    min_gpa = db.Column(db.Float, nullable=False)
-    allowed_departments = db.Column(db.String(200), nullable=False)
-    allowed_grad_years = db.Column(db.String(100), nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    skill_req = db.Column('skill_req', db.String(300), nullable=False)
+    slot_limit = db.Column('slot_limit', db.Integer, default=1, nullable=False)
+    phase = db.Column('phase', db.Enum(OpportunityPhase), nullable=False, default=OpportunityPhase.PENDING_REVIEW)
+    grade_floor = db.Column('grade_floor', db.Float, nullable=False)
+    valid_fields = db.Column('valid_fields', db.String(200), nullable=False)
+    valid_batches = db.Column('valid_batches', db.String(100), nullable=False)
+    posted = db.Column('posted', db.DateTime, default=datetime.utcnow)
+    schema_ver = db.Column('schema_ver', db.Integer, default=2)
 
-    employer = db.relationship('Employer', back_populates='vacancies')
-    enrollments = db.relationship('Enrollment', back_populates='vacancy')
-    hiring_records = db.relationship('HiringRecord', back_populates='vacancy')
+    requests = db.relationship('Request', backref='opening', lazy='dynamic')
+    assignments = db.relationship('Confirmation', backref='opening', lazy='select')
 
 
-class EnrollmentStatus(enum.Enum):
-    APPLIED = 'applied'
-    SHORTLISTED = 'shortlisted'
-    INTERVIEW_SCHEDULED = 'interview_scheduled'
-    REJECTED = 'rejected'
-    OFFER_RELEASED = 'offer_released'
-    OFFER_ACCEPTED = 'offer_accepted'
-    OFFER_REJECTED = 'offer_rejected'
+class Request(db.Model):
+    __tablename__ = 'requests'
 
-class Enrollment(db.Model):
-    __tablename__ = 'enrollment'
     id = db.Column(db.Integer, primary_key=True)
-    candidate_id = db.Column(db.Integer, db.ForeignKey('candidate.id'), nullable=False)
-    vacancy_id = db.Column(db.Integer, db.ForeignKey('vacancy.id'), nullable=False)
-    submitted_at = db.Column(db.DateTime, default=datetime.utcnow)
-    status = db.Column(db.Enum(EnrollmentStatus), nullable=False, default=EnrollmentStatus.APPLIED)
-    interview_date = db.Column(db.DateTime)
-    interview_location = db.Column(db.String(100))
-    salary = db.Column(db.Integer)
-    joining_date = db.Column(db.Date)
-    feedback = db.Column(db.Text)
-    offer_file = db.Column(db.String(100))
+    seeker_id = db.Column(db.Integer, db.ForeignKey('seekers.id'), nullable=False)
+    opportunity_id = db.Column(db.Integer, db.ForeignKey('opportunities.id'), nullable=False)
+    registered_on = db.Column('registered_on', db.DateTime, default=datetime.utcnow)
+    stage = db.Column('stage', db.Enum(RequestStage), nullable=False, default=RequestStage.REGISTERED)
+    interview_at = db.Column('interview_at', db.DateTime)
+    meeting_venue = db.Column('meeting_venue', db.String(100))
+    compensation = db.Column('compensation', db.Integer)
+    start_date = db.Column('start_date', db.Date)
+    remarks = db.Column('remarks', db.Text)
+    offer_doc = db.Column('offer_doc', db.String(100))
+    schema_ver = db.Column('schema_ver', db.Integer, default=2)
 
-    candidate = db.relationship('Candidate', back_populates='enrollments')
-    vacancy = db.relationship('Vacancy', back_populates='enrollments')
-
-    __table_args__ = (db.UniqueConstraint('candidate_id', 'vacancy_id', name='unique_candidate_vacancy'),)
+    __table_args__ = (db.UniqueConstraint('seeker_id', 'opportunity_id', name='unique_participant_opening'),)
 
 
-class HiringRecord(db.Model):
-    __tablename__ = 'hiring_record'
+class Confirmation(db.Model):
+    __tablename__ = 'confirmations'
+
     id = db.Column(db.Integer, primary_key=True)
-    candidate_id = db.Column(db.Integer, db.ForeignKey('candidate.id'), nullable=False, unique=True)
-    employer_id = db.Column(db.Integer, db.ForeignKey('employer.id'), nullable=False)
-    vacancy_id = db.Column(db.Integer, db.ForeignKey('vacancy.id'), nullable=False)
-    job_title = db.Column(db.String(100), nullable=False)
-    salary = db.Column(db.Integer, nullable=False)
-    joining_date = db.Column(db.Date, nullable=False)
-    hired_at = db.Column(db.DateTime, default=datetime.utcnow)
-    contract_file = db.Column(db.String(100))
-
-    candidate = db.relationship('Candidate', back_populates='hiring')
-    employer = db.relationship('Employer', back_populates='hiring_records')
-    vacancy = db.relationship('Vacancy', back_populates='hiring_records')
+    seeker_id = db.Column(db.Integer, db.ForeignKey('seekers.id'), nullable=False, unique=True)
+    sponsor_id = db.Column(db.Integer, db.ForeignKey('firms.id'), nullable=False)
+    opportunity_id = db.Column(db.Integer, db.ForeignKey('opportunities.id'), nullable=False)
+    role_label = db.Column('role_label', db.String(100), nullable=False)
+    compensation = db.Column('compensation', db.Integer, nullable=False)
+    start_date = db.Column('start_date', db.Date, nullable=False)
+    confirmed_on = db.Column('confirmed_on', db.DateTime, default=datetime.utcnow)
+    agreement_doc = db.Column('agreement_doc', db.String(100))
+    schema_ver = db.Column('schema_ver', db.Integer, default=2)
