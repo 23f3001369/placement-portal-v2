@@ -18,7 +18,6 @@ export function useSponsorDashboard() {
     const router = useRouter()
     const { error, successMsg, loading, get, post, patch, autoDismiss } = useApi()
     const { logout } = useAuth()
-
     const profile = ref(null)
     const stats = ref(null)
     const enrollments = ref(null)
@@ -36,7 +35,6 @@ export function useSponsorDashboard() {
     const jobToClose = ref(null)
     const exportingCSV = ref(false)
     const exportingMonthlyReport = ref(false)
-
     async function loadProfile() {
         const data = await get('/employer/profile')
         if (data) profile.value = data
