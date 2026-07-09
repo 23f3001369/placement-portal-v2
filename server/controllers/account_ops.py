@@ -258,5 +258,8 @@ class AccountManager:
             if req_key in updates:
                 setattr(company, model_attr, updates[req_key])
 
+        if 'name' in updates:
+            company.identity.name = updates['name']
+
         db.session.commit()
         return {'updated_data': updates}

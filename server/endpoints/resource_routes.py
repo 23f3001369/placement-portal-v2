@@ -209,7 +209,7 @@ def sponsor_profile():
             return {'error': str(e)}, 404
 
     updates = {}
-    for field in ['contact_email', 'about', 'industry', 'location', 'website_link']:
+    for field in ['name', 'contact_email', 'about', 'industry', 'location', 'website_link']:
         val = request.json.get(field)
         if val is not None:
             updates[field] = val

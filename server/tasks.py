@@ -1,4 +1,4 @@
-from mail import mail, mail_username
+from mail import mail
 from models import Request, RequestStage, Firm, ReviewMark, Identity, IdentityRole
 from flask_mail import Message
 from celery import shared_task
@@ -24,7 +24,7 @@ def interview_reminder():
 
         msg = Message(
             subject=f'Interview: {app.participant.identity.name} for {app.opening.role_label}',
-            recipients=[mail_username],
+            recipients=[app.participant.identity.email],
             body=(
                 f'Hi {app.participant.identity.name},\n\n'
                 f'Reminder: interview in <24 hours.\n'
@@ -53,7 +53,7 @@ def monthly_placement_report(company_id=None, admin_only=False):
         path = doc_engine.admin_report(month, year)
         msg = Message(
             subject=f'Admin Report: {label}',
-            recipients=[mail_username],
+            recipients=['admin@mail.com'],
             body=f'Monthly stats for {label} attached.\n\nCareer Committee'
         )
         with open(path, 'rb') as f:
@@ -68,7 +68,7 @@ def monthly_placement_report(company_id=None, admin_only=False):
         path = doc_engine.sponsor_report(org, month, year)
         msg = Message(
             subject=f'Report: {label}',
-            recipients=[mail_username],
+            recipients=[org.identity.email],
             body=f'Monthly report for {label} attached.\n\nCareer Committee'
         )
         with open(path, 'rb') as f:
@@ -79,7 +79,7 @@ def monthly_placement_report(company_id=None, admin_only=False):
             path = doc_engine.sponsor_report(org, month, year)
             msg = Message(
                 subject=f'Report: {label}',
-                recipients=[mail_username],
+                recipients=[org.identity.email],
                 body=f'Monthly report for {label} attached.\n\nCareer Committee'
             )
             with open(path, 'rb') as f:
@@ -89,7 +89,7 @@ def monthly_placement_report(company_id=None, admin_only=False):
         path = doc_engine.admin_report(month, year)
         msg = Message(
             subject=f'Admin Report: {label}',
-            recipients=[mail_username],
+            recipients=['admin@mail.com'],
             body=f'Monthly report for {label} attached.\n\nCareer Committee'
         )
         with open(path, 'rb') as f:
@@ -147,7 +147,7 @@ def export_csv(user_id, role):
 
     msg = Message(
         subject=subject,
-        recipients=[mail_username],
+        recipients=[person.email],
         body=f'Hi {person.name},\n\nCSV export attached.\n\nCareer Committee'
     )
     msg.attach(filename, 'text/csv', buf.getvalue().encode('utf-8'))
