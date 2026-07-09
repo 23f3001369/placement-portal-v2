@@ -73,6 +73,10 @@ const filteredHirings = computed(() => {
                     <h3>Edit Profile</h3>
                     <div class="grid-form">
                         <div class="form-field">
+                            <label class="form-label">Name</label>
+                            <input v-model="editForm.name" type="text" class="form-input">
+                        </div>
+                        <div class="form-field">
                             <label class="form-label">HR Email</label>
                             <input v-model="editForm.contact_email" type="email" class="form-input">
                         </div>
@@ -208,7 +212,7 @@ const filteredHirings = computed(() => {
                 </div>
 
                 <h3 class="section-title">Enrollments Management</h3>
-                <div class="search-bar"><input v-model="appSearch" type="text" class="form-input" placeholder="Search by candidate or job title.."></div>
+                <div class="search-bar"><input v-model="appSearch" type="text" class="form-input" placeholder="Search by job title.."></div>
 
                 <h4 class="subsection-title">Enrollments: {{ filteredEnrollments.length }}</h4>
                 <div v-if="filteredEnrollments.length > 0" class="table-container">
@@ -225,7 +229,7 @@ const filteredHirings = computed(() => {
                 </div>
 
                 <h3 class="section-title">Hirings</h3>
-                <!-- <label class="hire-search-label">Search:</label> -->
+                <label class="hire-search-label">Search:</label>
                 <div class="search-bar"><input v-model="hireSearchText" type="text" class="form-input hire-search-input" placeholder="Search by candidate or job title.."></div>
                 <h4 class="subsection-title">Hirings: {{ filteredHirings?.length || 0 }}</h4>
                 <div v-if="filteredHirings?.length > 0" class="table-container">

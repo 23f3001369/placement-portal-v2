@@ -1,20 +1,22 @@
 <script setup>
     import { ref, onMounted } from 'vue'
-    import { useRouter } from 'vue-router'
+    import { useRouter, useRoute } from 'vue-router'
     import { useApi } from '../composables/useApi'
     import { useAuth } from '../composables/useAuth'
 
     const router = useRouter()
+    const route = useRoute()
     const { error, get, post } = useApi()
     const { logout } = useAuth()
 
-    const jobs = ref([])
+    const job = ref(null)
     const myApplications = ref([])
     const success = ref(null)
 
     onMounted(async () => {
-        const j = await get('/candidate/jobs', d => d.vacancyData || [])
-        if (j) jobs.value = j
+        const id = route.params.id
+        const j = await get(`/candidate/jobs/${id}`, d => d.vacancyData || d)
+        if (j) job.value = Array.isArray(j) ? j[0] : j
         const a = await get('/candidate/applications', d => d.enrollmentData || [])
         if (a) myApplications.value = a
     })
@@ -50,33 +52,36 @@
             </div>
         </nav>
         <div class="dashboard-body">
-            <h2 class="section-title">Available Positions</h2>
+            <h2 class="section-title">Job Details</h2>
 
             <div v-if="success" class="success-text">{{ success }}</div>
 
-            <div v-if="jobs.length === 0" class="empty-state">
-                <p>No jobs available at the moment. Check back later.</p>
+            <div v-if="!job" class="empty-state">
+                <p>Loading job details...</p>
             </div>
 
-            <div class="job-grid" v-else>
-                <div v-for="j in jobs" :key="j.id" class="job-card">
-                    <div class="job-header">
-                        <h3 class="job-title">{{ j.title }}</h3>
-                        <span class="job-type">{{ j.job_type || 'full-time' }}</span>
-                    </div>
-                    <p class="job-employer">{{ j.employer || 'Employer' }}</p>
-                    <p class="job-desc">{{ j.required_skills ? 'Skills: ' + j.required_skills : 'No description provided.' }}</p>
-                    <div class="job-meta">
-                        <span>📅 {{ j.deadline ? new Date(j.deadline).toLocaleDateString() : 'No deadline' }}</span>
-                        <span>👥 {{ j.vacancies || 1 }} vacancy(ies)</span>
-                    </div>
-                    <button
-                        class="btn btn-apply"
-                        :disabled="hasApplied(j.id)"
-                        @click="applyForJob(j.id)">
-                        {{ hasApplied(j.id) ? 'Applied ✓' : 'Apply Now' }}
-                    </button>
+            <div v-else class="job-detail">
+                <div class="job-header">
+                    <h3 class="job-title">{{ job.title }}</h3>
+                    <span class="job-type">{{ job.job_type || 'full-time' }}</span>
                 </div>
+                <p class="job-employer"><strong>Employer:</strong> {{ job.employer_name || 'Employer' }}</p>
+                <p class="job-desc"><strong>Description:</strong> {{ job.description || 'No description provided.' }}</p>
+                <p class="job-skills"><strong>Required Skills:</strong> {{ job.required_skills || 'Not specified' }}</p>
+                <p class="job-gpa"><strong>Minimum Required GPA:</strong> {{ job.min_gpa || 'Not specified' }}</p>
+                <div class="job-meta">
+                    <span><strong>Deadline:</strong> {{ job.deadline ? new Date(job.deadline).toLocaleDateString() : 'No deadline' }}</span>
+                    <span><strong>Vacancies:</strong> {{ job.vacancies || 1 }}</span>
+                    <span><strong>Location:</strong> {{ job.location || 'Not specified' }}</span>
+                    <span><strong>Salary:</strong> {{ job.salary || 'Not specified' }}</span>
+                </div>
+                <button
+                    class="btn btn-apply"
+                    :disabled="hasApplied(job.id)"
+                    @click="applyForJob(job.id)">
+                    {{ hasApplied(job.id) ? 'Applied ✓' : 'Apply Now' }}
+                </button>
+                <button class="btn btn-back" @click="router.push({name: 'seeker-home'})">Back to Dashboard</button>
             </div>
 
             <p v-if="error" class="error-text">{{ error }}</p>
@@ -97,17 +102,16 @@
 .section-title { font-size: 1.8rem; font-weight: 700; margin-bottom: 24px; color: #ffffff; }
 .success-text { color: #34d399; font-size: 0.9rem; padding: 12px 16px; background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.2); border-radius: 8px; margin-bottom: 20px; }
 .empty-state { text-align: center; padding: 60px 20px; color: #64748b; border: 1px dashed rgba(255, 255, 255, 0.1); border-radius: 12px; }
-.job-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 20px; }
-.job-card { background: rgba(30, 41, 59, 0.6); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 10px; transition: border-color 0.3s; }
-.job-card:hover { border-color: rgba(56, 189, 248, 0.3); }
+.job-detail { background: rgba(30, 41, 59, 0.6); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 12px; padding: 32px; display: flex; flex-direction: column; gap: 16px; max-width: 800px; }
 .job-header { display: flex; justify-content: space-between; align-items: flex-start; }
-.job-title { font-size: 1.15rem; font-weight: 600; color: #ffffff; margin: 0; }
+.job-title { font-size: 1.5rem; font-weight: 700; color: #ffffff; margin: 0; }
 .job-type { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; color: #38bdf8; background: rgba(56, 189, 248, 0.1); padding: 4px 10px; border-radius: 20px; white-space: nowrap; }
-.job-employer { font-size: 0.85rem; color: #94a3b8; margin: 0; }
-.job-desc { font-size: 0.85rem; color: #64748b; line-height: 1.5; margin: 0; }
-.job-meta { display: flex; flex-wrap: wrap; gap: 12px; font-size: 0.8rem; color: #94a3b8; }
-.btn-apply { margin-top: auto; background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%); color: #ffffff; padding: 10px 16px; border-radius: 8px; font-weight: 600; font-size: 0.85rem; border: none; cursor: pointer; transition: all 0.2s; }
+.job-employer, .job-desc, .job-skills { font-size: 0.95rem; color: #cbd5e1; line-height: 1.6; margin: 0; }
+.job-meta { display: flex; flex-wrap: wrap; gap: 20px; font-size: 0.85rem; color: #94a3b8; padding: 12px 0; border-top: 1px solid rgba(255,255,255,0.06); border-bottom: 1px solid rgba(255,255,255,0.06); }
+.btn-apply { background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%); color: #ffffff; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 0.95rem; border: none; cursor: pointer; transition: all 0.2s; width: fit-content; }
 .btn-apply:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(14, 165, 233, 0.3); }
 .btn-apply:disabled { background: rgba(255, 255, 255, 0.1); color: #64748b; cursor: not-allowed; }
+.btn-back { background: rgba(255, 255, 255, 0.05); color: #cbd5e1; border: 1px solid rgba(255, 255, 255, 0.1); padding: 10px 20px; border-radius: 8px; font-weight: 600; font-size: 0.85rem; cursor: pointer; width: fit-content; }
+.btn-back:hover { background: rgba(255, 255, 255, 0.1); color: #ffffff; }
 .error-text { color: #f87171; font-size: 0.85rem; text-align: center; padding: 10px; margin-top: 20px; }
 </style>

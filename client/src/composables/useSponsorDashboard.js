@@ -60,6 +60,7 @@ export function useSponsorDashboard() {
 
     function startEditProfile() {
         editForm.value = {
+            name: profile.value.name,
             contact_email: profile.value.contact_email,
             about: profile.value.about,
             industry: profile.value.industry,

@@ -36,6 +36,8 @@ function translate(path, method) {
 
   // --- Candidate views ---
   if (path.includes('/candidate/enrollments')) return { path: path.replace('/candidate/enrollments', '/v1/seekers/applications'), method: m }
+  const seekerSingleJob = path.match(/\/candidate\/jobs\/(\d+)/)
+  if (seekerSingleJob && m === 'get') return { path: `/v1/seekers/opportunity/${seekerSingleJob[1]}`, method: 'get' }
   if (path.includes('/candidate/jobs')) return { path: path.replace('/candidate/jobs', '/v1/seekers/opportunities'), method: m }
   if (path.includes('/candidate/')) return { path: path.replace('/candidate/', '/v1/seekers/'), method: m }
 
@@ -58,6 +60,8 @@ function translate(path, method) {
   }
   if ((path === '/employer/jobs' || path === '/employer/jobs/') && m === 'post') return { path: '/v1/sponsors/opportunities', method: 'post' }
   if (path === '/employer/jobs' || path === '/employer/jobs/') return { path: '/v1/sponsors/profile', method: 'get' }
+  const singleJobFetch = path.match(/\/employer\/jobs\/(\d+)/)
+  if (singleJobFetch && m === 'get') return { path: `/v1/sponsors/opportunity/${singleJobFetch[1]}`, method: 'get' }
   if (path.includes('/employer/enrollments')) return { path: path.replace('/employer/enrollments', '/v1/sponsors/applications'), method: m }
   if (path.includes('/employer/jobs')) return { path: path.replace('/employer/jobs', '/v1/sponsors/opportunities'), method: m }
   if (path.includes('/employer/placement/') && path.includes('/letter')) {
