@@ -22,7 +22,6 @@
         const q = searchQuery.value.toLowerCase()
         return employers.value.filter(e =>
             (e.name && e.name.toLowerCase().includes(q)) ||
-            (e.email && e.email.toLowerCase().includes(q)) ||
             (e.industry && e.industry.toLowerCase().includes(q))
         )
     })
@@ -32,7 +31,6 @@
         const q = searchQuery.value.toLowerCase()
         return candidates.value.filter(c =>
             (c.name && c.name.toLowerCase().includes(q)) ||
-            (c.email && c.email.toLowerCase().includes(q)) ||
             (c.department && c.department.toLowerCase().includes(q))
         )
     })
@@ -42,8 +40,7 @@
         const q = searchQuery.value.toLowerCase()
         return jobs.value.filter(j =>
             (j.title && j.title.toLowerCase().includes(q)) ||
-            (j.employer_name && j.employer_name.toLowerCase().includes(q)) ||
-            (j.location && j.location.toLowerCase().includes(q))
+            (j.employer && j.employer.toLowerCase().includes(q))
         )
     })
 
@@ -63,42 +60,51 @@
 
     async function loadAll() {
         const s = await get('/admin/stats')
-        if (s) stats.value = s
+        if (s) {
+            stats.value = {
+                total_employers: s.employerData?.total || 0,
+                pending_employers: (s.employerData?.total || 0) - (s.employerData?.active || 0) - (s.employerData?.blacklisted || 0),
+                total_candidates: s.candidateData?.total || 0,
+                total_jobs: s.jobData?.total || 0,
+                total_applications: s.applicationData?.total || 0,
+                total_placements: s.placementData?.total || 0
+            }
+        }
         const e = await get('/admin/employers')
-        if (e) employers.value = e
+        if (e) employers.value = e.employerData || []
         const j = await get('/admin/jobs')
-        if (j) jobs.value = j
+        if (j) jobs.value = j.vacancyData || []
         const c = await get('/admin/candidates')
-        if (c) candidates.value = c
+        if (c) candidates.value = c.candidateData || []
         const a = await get('/admin/applications')
-        if (a) applications.value = a
+        if (a) applications.value = a.enrollmentData || []
     }
 
-    async function toggleApproval(employerId, current) {
-        const res = await patch(`/admin/employers/${employerId}/approve`, { approved: !current })
+    async function toggleApproval(employerId) {
+        const res = await patch(`/admin/employers/${employerId}/approve`, { approval_status: 'cleared' })
         if (res) {
             const e = await get('/admin/employers')
-            if (e) employers.value = e
+            if (e) employers.value = e.employerData || []
         }
     }
 
     async function toggleSuspendEmployer(employerId, current) {
         const action = current ? 'unsuspend' : 'suspend'
         if (!confirm(`Are you sure you want to ${action} this employer?`)) return
-        const res = await post(`/admin/employers/${employerId}/delete`, {})
+        const res = await post(`/admin/employers/${employerId}/${current ? 'restore' : 'delete'}`, {})
         if (res) {
             const e = await get('/admin/employers')
-            if (e) employers.value = e
+            if (e) employers.value = e.employerData || []
         }
     }
 
     async function toggleSuspendCandidate(candidateId, current) {
         const action = current ? 'unsuspend' : 'suspend'
         if (!confirm(`Are you sure you want to ${action} this candidate?`)) return
-        const res = await post(`/admin/candidates/${candidateId}/delete`, {})
+        const res = await post(`/admin/candidates/${candidateId}/${current ? 'restore' : 'delete'}`, {})
         if (res) {
             const c = await get('/admin/candidates')
-            if (c) candidates.value = c
+            if (c) candidates.value = c.candidateData || []
         }
     }
 
@@ -107,15 +113,15 @@
         const res = await post(`/admin/jobs/${jobId}/delete`, {})
         if (res) {
             const j = await get('/admin/jobs')
-            if (j) jobs.value = j
+            if (j) jobs.value = j.vacancyData || []
         }
     }
 
     async function approveJob(jobId) {
-        const res = await patch(`/admin/jobs/${jobId}/approve`, { status: 'approved' })
+        const res = await patch(`/admin/jobs/${jobId}/approve`, { status: 'active' })
         if (res) {
             const j = await get('/admin/jobs')
-            if (j) jobs.value = j
+            if (j) jobs.value = j.vacancyData || []
         }
     }
 
@@ -124,7 +130,7 @@
         const res = await post(`/admin/jobs/${jobId}/delete`, {})
         if (res) {
             const j = await get('/admin/jobs')
-            if (j) jobs.value = j
+            if (j) jobs.value = j.vacancyData || []
         }
     }
 
@@ -133,7 +139,7 @@
         const res = await post(`/admin/applications/${appId}/delete`, {})
         if (res) {
             const a = await get('/admin/applications')
-            if (a) applications.value = a
+            if (a) applications.value = a.enrollmentData || []
         }
     }
 
@@ -144,7 +150,6 @@
 
     function signOut() {
         logout()
-        router.push({ name: 'home' })
     }
 </script>
 
@@ -206,29 +211,28 @@
                 <div class="table-container">
                     <table class="data-table">
                         <thead>
-                            <tr><th>Name</th><th>Email</th><th>Industry</th><th>Status</th><th>Actions</th></tr>
+                            <tr><th>Name</th><th>Industry</th><th>Status</th><th>Actions</th></tr>
                         </thead>
                         <tbody>
                             <tr v-for="e in filteredEmployers" :key="e.id">
                                 <td>{{ e.name }}</td>
-                                <td>{{ e.email }}</td>
                                 <td>{{ e.industry || '—' }}</td>
                                 <td>
-                                    <span :class="e.is_approved ? 'badge badge-approved' : 'badge badge-pending'">
-                                        {{ e.is_approved ? 'Approved' : 'Pending' }}
+                                    <span :class="e.isApproved === 'cleared' ? 'badge badge-approved' : 'badge badge-pending'">
+                                        {{ e.isApproved === 'cleared' ? 'Approved' : 'Pending' }}
                                     </span>
                                 </td>
                                 <td class="actions-cell">
-                                    <button class="btn btn-sm btn-approve" @click="toggleApproval(e.id, e.is_approved)">
-                                        {{ e.is_approved ? 'Revoke' : 'Approve' }}
+                                    <button class="btn btn-sm btn-approve" @click="toggleApproval(e.id)" v-if="e.isApproved !== 'cleared'">
+                                        Approve
                                     </button>
-                                    <button class="btn btn-sm btn-danger" @click="toggleSuspendEmployer(e.id, e.is_suspended)">
-                                        {{ e.is_suspended ? 'Restore' : 'Blacklist' }}
+                                    <button class="btn btn-sm btn-danger" @click="toggleSuspendEmployer(e.id, e.isSuspended)">
+                                        {{ e.isSuspended ? 'Restore' : 'Blacklist' }}
                                     </button>
                                 </td>
                             </tr>
                             <tr v-if="filteredEmployers.length === 0">
-                                <td colspan="5" class="empty-row">No employers found.</td>
+                                <td colspan="4" class="empty-row">No employers found.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -240,27 +244,26 @@
                 <div class="table-container">
                     <table class="data-table">
                         <thead>
-                            <tr><th>Title</th><th>Employer</th><th>Location</th><th>Type</th><th>Status</th><th>Posted</th><th>Actions</th></tr>
+                            <tr><th>Title</th><th>Employer</th><th>Vacancies</th><th>Status</th><th>Deadline</th><th>Actions</th></tr>
                         </thead>
                         <tbody>
                             <tr v-for="j in filteredJobs" :key="j.id">
                                 <td>{{ j.title }}</td>
-                                <td>{{ j.employer_name || j.employer_id }}</td>
-                                <td>{{ j.location || '—' }}</td>
-                                <td>{{ j.job_type || '—' }}</td>
+                                <td>{{ j.employer || '—' }}</td>
+                                <td>{{ j.vacancies || '—' }}</td>
                                 <td>
                                     <span :class="'badge badge-status badge-' + (j.status || 'pending').toLowerCase()">
                                         {{ j.status || 'Pending' }}
                                     </span>
                                 </td>
-                                <td>{{ j.created_at ? new Date(j.created_at).toLocaleDateString() : '—' }}</td>
+                                <td>{{ j.deadline ? new Date(j.deadline).toLocaleDateString() : '—' }}</td>
                                 <td class="actions-cell">
-                                    <button class="btn btn-sm btn-approve" @click="approveJob(j.id)">Approve</button>
-                                    <button class="btn btn-sm btn-danger" @click="rejectJob(j.id)">Reject</button>
+                                    <button class="btn btn-sm btn-approve" @click="approveJob(j.id)" v-if="j.status === 'pending_review'">Approve</button>
+                                    <button class="btn btn-sm btn-danger" @click="rejectJob(j.id)" v-if="j.status === 'pending_review'">Reject</button>
                                 </td>
                             </tr>
                             <tr v-if="filteredJobs.length === 0">
-                                <td colspan="7" class="empty-row">No jobs found.</td>
+                                <td colspan="6" class="empty-row">No jobs found.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -272,23 +275,21 @@
                 <div class="table-container">
                     <table class="data-table">
                         <thead>
-                            <tr><th>Name</th><th>Email</th><th>Department</th><th>GPA</th><th>Grad Year</th><th>Actions</th></tr>
+                            <tr><th>Name</th><th>Department</th><th>GPA</th><th>Actions</th></tr>
                         </thead>
                         <tbody>
                             <tr v-for="c in filteredCandidates" :key="c.id">
                                 <td>{{ c.name }}</td>
-                                <td>{{ c.email }}</td>
                                 <td>{{ c.department || '—' }}</td>
                                 <td>{{ c.gpa || '—' }}</td>
-                                <td>{{ c.graduation_year || '—' }}</td>
                                 <td class="actions-cell">
-                                    <button class="btn btn-sm btn-danger" @click="toggleSuspendCandidate(c.id, c.is_suspended)">
-                                        {{ c.is_suspended ? 'Restore' : 'Blacklist' }}
+                                    <button class="btn btn-sm btn-danger" @click="toggleSuspendCandidate(c.id, c.isSuspended)">
+                                        {{ c.isSuspended ? 'Restore' : 'Blacklist' }}
                                     </button>
                                 </td>
                             </tr>
                             <tr v-if="filteredCandidates.length === 0">
-                                <td colspan="6" class="empty-row">No candidates found.</td>
+                                <td colspan="4" class="empty-row">No candidates found.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -304,15 +305,15 @@
                         </thead>
                         <tbody>
                             <tr v-for="a in filteredApplications" :key="a.id">
-                                <td>{{ a.candidate_name || a.candidate_id }}</td>
-                                <td>{{ a.job_title || a.job_id }}</td>
+                                <td>{{ a.candidate_name }}</td>
+                                <td>{{ a.job_title }}</td>
                                 <td>{{ a.employer_name || '—' }}</td>
                                 <td>
                                     <span :class="'badge badge-status badge-' + (a.status || 'pending').toLowerCase()">
                                         {{ a.status || 'Pending' }}
                                     </span>
                                 </td>
-                                <td>{{ a.created_at ? new Date(a.created_at).toLocaleDateString() : '—' }}</td>
+                                <td>{{ a.submitted_at ? new Date(a.submitted_at).toLocaleDateString() : '—' }}</td>
                                 <td class="actions-cell">
                                     <button class="btn btn-sm btn-danger" @click="deleteApplication(a.id)">Delete</button>
                                 </td>

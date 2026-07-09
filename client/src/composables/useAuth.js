@@ -13,7 +13,7 @@ export function useAuth() {
         localStorage.removeItem('token')
         localStorage.removeItem('role')
         delete api.defaults.headers.common.Authorization
-        router.push({ name: 'login' })
+        router.push({ name: 'signin' })
     }
 
     return { token, role, isLoggedIn, logout }

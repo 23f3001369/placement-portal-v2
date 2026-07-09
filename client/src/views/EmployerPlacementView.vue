@@ -1,28 +1,37 @@
 <script setup>
     import { ref, onMounted } from 'vue'
-    import { useRouter } from 'vue-router'
+    import { useRouter, useRoute } from 'vue-router'
     import { useApi } from '../composables/useApi'
     import { useAuth } from '../composables/useAuth'
 
     const router = useRouter()
-    const { get, post } = useApi()
+    const route = useRoute()
+    const { get, getBlob } = useApi()
     const { logout } = useAuth()
 
+    const placement = ref(null)
     const placements = ref([])
     const error = ref(null)
 
     onMounted(async () => {
-        const res = await get('/employer/placements')
-        if (res) placements.value = res
+        const id = parseInt(route.params.id)
+        if (id) {
+            const res = await get(`/employer/placement/${id}`)
+            if (res) placement.value = res
+            else error.value = 'Placement not found'
+        } else {
+            const res = await get('/employer/placements')
+            if (res) placements.value = res.hiringData || res
+        }
     })
 
-    async function generateOffer(placementId) {
-        const res = await post(`/employer/placements/${placementId}/generate-offer-letter`, {}, { responseType: 'blob' })
-        if (res) {
-            const url = window.URL.createObjectURL(new Blob([res]))
+    async function downloadContract(seekerId) {
+        const blob = await getBlob(`/employer/placement/${seekerId}/letter`)
+        if (blob) {
+            const url = window.URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))
             const link = document.createElement('a')
             link.href = url
-            link.setAttribute('download', `offer_letter_${placementId}.pdf`)
+            link.setAttribute('download', `contract_seeker_${seekerId}.pdf`)
             document.body.appendChild(link)
             link.click()
             link.remove()
@@ -46,31 +55,55 @@
             </div>
         </nav>
         <div class="dashboard-body">
-            <h2 class="section-title">Placement Records</h2>
-
-            <div v-if="placements.length === 0" class="empty-state">
-                <p>No placements found. Accepted applications will appear here as placements.</p>
+            <div v-if="error" class="empty-state">
+                <p>{{ error }}</p>
+                <button class="btn btn-nav mt-2" @click="router.push({name: 'sponsor-home'})">Back to Dashboard</button>
             </div>
 
-            <div class="table-container" v-else>
-                <table class="data-table">
-                    <thead>
-                        <tr><th>Candidate</th><th>Job Title</th><th>Placed On</th><th>Offer Letter</th></tr>
-                    </thead>
-                    <tbody>
-                        <tr v-for="p in placements" :key="p.id">
-                            <td>{{ p.candidate_name || p.candidate_id }}</td>
-                            <td>{{ p.job_title || p.job_id }}</td>
-                            <td>{{ p.placed_at ? new Date(p.placed_at).toLocaleDateString() : '—' }}</td>
-                            <td>
-                                <button class="btn btn-sm btn-offer" @click="generateOffer(p.id)">Download PDF</button>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+            <div v-else-if="placement">
+                <button class="btn btn-nav mb-3" @click="router.push({name: 'sponsor-home'})">&larr; Back to Dashboard</button>
+                <h2 class="section-title">Placement Detail</h2>
+                <div class="detail-card">
+                    <div class="detail-row"><span class="detail-label">Candidate:</span><span class="detail-value">{{ placement.candidate_name }}</span></div>
+                    <div class="detail-row"><span class="detail-label">Email:</span><span class="detail-value">{{ placement.candidate_email || '—' }}</span></div>
+                    <div class="detail-row"><span class="detail-label">Job Title:</span><span class="detail-value">{{ placement.job_title }}</span></div>
+                    <div class="detail-row"><span class="detail-label">Salary:</span><span class="detail-value">{{ placement.salary?.toLocaleString() || '—' }}</span></div>
+                    <div class="detail-row"><span class="detail-label">Joining Date:</span><span class="detail-value">{{ placement.joining_date ? new Date(placement.joining_date).toLocaleDateString() : '—' }}</span></div>
+                    <div class="detail-row"><span class="detail-label">Placed On:</span><span class="detail-value">{{ placement.hired_at ? new Date(placement.hired_at).toLocaleDateString() : '—' }}</span></div>
+                    <div class="detail-row" v-if="placement.contract_file"><span class="detail-label">Contract:</span><span class="detail-value">{{ placement.contract_file }}</span></div>
+                    <div class="detail-row">
+                        <span class="detail-label">Offer Letter:</span>
+                        <span class="detail-value">
+                            <button class="btn btn-sm btn-offer" @click="downloadContract(placement.candidate_id)">Download PDF</button>
+                        </span>
+                    </div>
+                </div>
             </div>
 
-            <p v-if="error" class="error-text">{{ error }}</p>
+            <template v-else>
+                <h2 class="section-title">Placement Records</h2>
+                <div v-if="placements.length === 0" class="empty-state">
+                    <p>No placements found. Accepted applications will appear here as placements.</p>
+                </div>
+                <div class="table-container" v-else>
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>Candidate</th><th>Job Title</th><th>Salary</th><th>Placed On</th><th>Offer Letter</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="p in placements" :key="p.id">
+                                <td>{{ p.candidate_name || p.candidate_id }}</td>
+                                <td>{{ p.job_title || p.job_id }}</td>
+                                <td>{{ p.salary?.toLocaleString() || '—' }}</td>
+                                <td>{{ p.hired_at ? new Date(p.hired_at).toLocaleDateString() : '—' }}</td>
+                                <td>
+                                    <button class="btn btn-sm btn-offer" @click="downloadContract(p.candidate_id)">Download PDF</button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </template>
         </div>
     </div>
 </template>
@@ -96,4 +129,10 @@
 .btn-offer { background: rgba(139, 92, 246, 0.15); color: #c4b5fd; }
 .btn-offer:hover { background: rgba(139, 92, 246, 0.25); }
 .error-text { color: #f87171; font-size: 0.85rem; text-align: center; padding: 10px; margin-top: 20px; }
+.detail-card { background: rgba(30, 41, 59, 0.6); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 12px; padding: 24px; }
+.detail-row { display: flex; padding: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
+.detail-label { width: 140px; font-weight: 600; color: #94a3b8; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px; }
+.detail-value { flex: 1; color: #e2e8f0; }
+.mt-2 { margin-top: 8px; }
+.mb-3 { margin-bottom: 16px; }
 </style>

@@ -4,13 +4,13 @@ import { useApi } from './useApi'
 import { useAuth } from './useAuth'
 
 const STATUS = Object.freeze({
-    APPLIED: 'applied',
+    APPLIED: 'registered',
     SHORTLISTED: 'shortlisted',
-    INTERVIEW_SCHEDULED: 'interview_scheduled',
-    REJECTED: 'rejected',
-    OFFER_RELEASED: 'offer_released',
+    INTERVIEW_SCHEDULED: 'interview_set',
+    REJECTED: 'refused',
+    OFFER_RELEASED: 'offer_issued',
     OFFER_ACCEPTED: 'offer_accepted',
-    OFFER_REJECTED: 'offer_rejected'
+    OFFER_REJECTED: 'offer_declined'
 })
 
 function formatLocalDate(raw) {
@@ -97,6 +97,15 @@ export function useSeekerDashboard() {
         }
     }
 
+    async function respondToOffer(enrollmentId, decision) {
+        const result = await patch(`/candidate/application/${enrollmentId}`, { status: decision })
+        if (result) {
+            await loadEnrollments()
+            await loadProfile()
+            autoDismiss()
+        }
+    }
+
     async function exportCSV() {
         exportingCSV.value = true
         const result = await post('/candidate/export/csv')
@@ -161,7 +170,7 @@ export function useSeekerDashboard() {
         isEditingProfile, editForm, resumeFile, jobSearch, appSearch, exportingCSV,
         loadProfile, loadJobs, loadEnrollments,
         startEditProfile, cancelEditProfile, onResumeFileChange, saveProfile,
-        downloadResume, exportCSV,
+        downloadResume, exportCSV, respondToOffer,
         filteredJobs, filteredEnrollments, appliedEnrollments, shortlistedEnrollments,
         interviewEnrollments, rejectedEnrollments, offerEnrollments,
         formatLocalDate, STATUS

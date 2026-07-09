@@ -31,7 +31,7 @@ function translate(path, method) {
   // --- Seeker apply (special: /candidate/jobs/X/apply → POST /v1/seekers/apply) ---
   const seekerApply = path.match(/\/candidate\/jobs\/(\d+)\/apply/)
   if (seekerApply) {
-    return { path: '/v1/seekers/apply', method: 'post', data: { job_id: parseInt(seekerApply[1]) } }
+    return { path: '/v1/seekers/submit-application', method: 'post', data: { job_id: parseInt(seekerApply[1]) } }
   }
 
   // --- Candidate views ---
@@ -56,13 +56,15 @@ function translate(path, method) {
     const idMatch = path.match(/\/employer\/jobs\/(\d+)\/delete/)
     if (idMatch) return { path: `/v1/sponsors/opportunity/${idMatch[1]}`, method: 'patch', data: { approval_status: 'frozen' } }
   }
-  if (path === '/employer/jobs' || path === '/employer/jobs/') return { path: '/v1/sponsors/opportunities', method: 'post' }
+  if ((path === '/employer/jobs' || path === '/employer/jobs/') && m === 'post') return { path: '/v1/sponsors/opportunities', method: 'post' }
+  if (path === '/employer/jobs' || path === '/employer/jobs/') return { path: '/v1/sponsors/profile', method: 'get' }
   if (path.includes('/employer/enrollments')) return { path: path.replace('/employer/enrollments', '/v1/sponsors/applications'), method: m }
   if (path.includes('/employer/jobs')) return { path: path.replace('/employer/jobs', '/v1/sponsors/opportunities'), method: m }
-  if (path.includes('/employer/placements') && path.includes('/generate-offer-letter')) {
-    const idMatch = path.match(/\/employer\/placements\/(\d+)\/generate-offer-letter/)
-    if (idMatch) return { path: `/v1/sponsors/placement/${idMatch[1]}`, method: 'get' }
+  if (path.includes('/employer/placement/') && path.includes('/letter')) {
+    const idMatch = path.match(/\/employer\/placement\/(\d+)\/letter/)
+    if (idMatch) return { path: `/v1/sponsors/placement/${idMatch[1]}/letter`, method: 'get' }
   }
+  if (path === '/employer/job' && m === 'post') return { path: '/v1/sponsors/opportunities', method: 'post' }
   if (path.includes('/employer/')) return { path: path.replace('/employer/', '/v1/sponsors/'), method: m }
 
   // --- Admin PATCH approve ---
@@ -72,12 +74,20 @@ function translate(path, method) {
   }
   const adminDeleteEmp = path.match(/\/admin\/employers\/(\d+)\/delete/)
   if (adminDeleteEmp) return { path: `/v1/root/firm/${adminDeleteEmp[1]}/block`, method: 'patch', data: { is_suspended: true } }
+  const adminRestoreEmp = path.match(/\/admin\/employers\/(\d+)\/restore/)
+  if (adminRestoreEmp) return { path: `/v1/root/firm/${adminRestoreEmp[1]}/block`, method: 'patch', data: { is_suspended: false } }
   const adminDeleteCan = path.match(/\/admin\/candidates\/(\d+)\/delete/)
   if (adminDeleteCan) return { path: `/v1/root/seeker/${adminDeleteCan[1]}`, method: 'patch', data: { is_suspended: true } }
+  const adminRestoreCan = path.match(/\/admin\/candidates\/(\d+)\/restore/)
+  if (adminRestoreCan) return { path: `/v1/root/seeker/${adminRestoreCan[1]}`, method: 'patch', data: { is_suspended: false } }
   const adminDeleteApp = path.match(/\/admin\/applications\/(\d+)\/delete/)
   if (adminDeleteApp) return { path: `/v1/root/application/${adminDeleteApp[1]}`, method: 'patch', data: { is_suspended: true } }
   const adminDeleteJob = path.match(/\/admin\/jobs\/(\d+)\/delete/)
   if (adminDeleteJob) return { path: `/v1/root/opportunity/${adminDeleteJob[1]}`, method: 'patch', data: { status: 'declined' } }
+  const adminJobApprove = path.match(/\/admin\/jobs\/(\d+)\/approve/)
+  if (adminJobApprove && m === 'patch') {
+    return { path: `/v1/root/opportunity/${adminJobApprove[1]}`, method: 'patch' }
+  }
   if (path.includes('/admin/employers')) return { path: path.replace('/admin/employers', '/v1/root/firms'), method: m }
   if (path.includes('/admin/candidates')) return { path: path.replace('/admin/candidates', '/v1/root/seekers'), method: m }
   if (path.includes('/admin/applications')) return { path: path.replace('/admin/applications', '/v1/root/applications'), method: m }

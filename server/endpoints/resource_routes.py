@@ -1,7 +1,7 @@
 from flask import Blueprint, request, send_from_directory
 from decorator import role_guard
 from models import IdentityRole, Identity, Request, Confirmation, Seeker
-from flask_jwt_extended import get_jwt_identity
+from flask_jwt_extended import get_jwt_identity, jwt_required, get_jwt
 import os
 
 from controllers.account_ops import AccountManager
@@ -83,11 +83,14 @@ def seeker_opportunity(oid):
         return {'error': str(e)}, 403
 
 
-@seeker_bp.route('/apply', methods=['POST'])
-@role_guard(IdentityRole.SEEKER)
+@seeker_bp.route('/submit-application', methods=['POST'])
+@jwt_required()
 def seeker_apply():
     try:
-        pid = _current().seeker_ref.id
+        identity = get_jwt()
+        if identity.get('role') != IdentityRole.SEEKER.value:
+            return {'error': 'unauthorized_role'}, 403
+        pid = Identity.query.get(int(get_jwt_identity())).seeker_ref.id
         return place_mgr.submit(request.json.get('job_id'), pid)
     except LookupError as e:
         return {'error': str(e)}, 404
@@ -245,9 +248,12 @@ def sponsor_create_posting():
 
 
 @sponsor_bp.route('/opportunity/<int:oid>', methods=['GET', 'PATCH'])
-@role_guard(IdentityRole.SPONSOR)
+@jwt_required()
 def sponsor_opportunity(oid):
-    org_id = _current().sponsor_ref.id
+    identity = get_jwt()
+    if identity.get('role') != IdentityRole.SPONSOR.value:
+        return {'error': 'unauthorized_role'}, 403
+    org_id = Identity.query.get(int(get_jwt_identity())).sponsor_ref.id
 
     if request.method == 'GET':
         try:
@@ -257,8 +263,18 @@ def sponsor_opportunity(oid):
         except PermissionError as e:
             return {'error': str(e)}, 403
 
+    payload = request.get_json()
+    if payload.get('approval_status'):
+        try:
+            return place_mgr.toggle(org_id, oid, payload['approval_status']), 200
+        except LookupError as e:
+            return {'error': str(e)}, 404
+        except PermissionError as e:
+            return {'error': str(e)}, 403
+        except ValueError as e:
+            return {'error': str(e)}, 400
     try:
-        return place_mgr.toggle(org_id, oid, request.json.get('approval_status')), 200
+        return place_mgr.modify(org_id, oid, payload), 200
     except LookupError as e:
         return {'error': str(e)}, 404
     except PermissionError as e:
@@ -268,10 +284,13 @@ def sponsor_opportunity(oid):
 
 
 @sponsor_bp.route('/applications', methods=['GET'])
-@role_guard(IdentityRole.SPONSOR)
+@jwt_required()
 def sponsor_apps():
     try:
-        org_id = _current().sponsor_ref.id
+        identity = get_jwt()
+        if identity.get('role') != IdentityRole.SPONSOR.value:
+            return {'error': 'unauthorized_role'}, 403
+        org_id = Identity.query.get(int(get_jwt_identity())).sponsor_ref.id
         return place_mgr.query(as_sponsor=True, sponsor_id=org_id), 200
     except LookupError as e:
         return {'error': str(e)}, 204

@@ -5,23 +5,22 @@
     import { useAuth } from '../composables/useAuth'
 
     const router = useRouter()
-    const { get, post } = useApi()
+    const { error, get, post } = useApi()
     const { logout } = useAuth()
 
     const jobs = ref([])
     const myApplications = ref([])
-    const error = ref(null)
     const success = ref(null)
 
     onMounted(async () => {
-        const j = await get('/candidate/jobs')
+        const j = await get('/candidate/jobs', d => d.vacancyData || [])
         if (j) jobs.value = j
-        const a = await get('/candidate/applications')
+        const a = await get('/candidate/applications', d => d.enrollmentData || [])
         if (a) myApplications.value = a
     })
 
     function hasApplied(jobId) {
-        return myApplications.value.some(a => a.job_id === jobId)
+        return myApplications.value.some(a => (a.job_id || a.vacancy_id) === jobId)
     }
 
     async function applyForJob(jobId) {
@@ -29,11 +28,9 @@
         success.value = null
         const res = await post(`/candidate/jobs/${jobId}/apply`, {})
         if (res) {
-            success.value = 'Application submitted successfully!'
-            const a = await get('/candidate/applications')
+            success.value = res.message || 'Application submitted successfully!'
+            const a = await get('/candidate/applications', d => d.enrollmentData || [])
             if (a) myApplications.value = a
-        } else {
-            error.value = 'Failed to apply'
         }
     }
 
@@ -67,11 +64,10 @@
                         <h3 class="job-title">{{ j.title }}</h3>
                         <span class="job-type">{{ j.job_type || 'full-time' }}</span>
                     </div>
-                    <p class="job-employer">{{ j.employer_name || 'Employer' }}</p>
-                    <p class="job-desc">{{ j.description ? j.description.substring(0, 150) + '...' : 'No description provided.' }}</p>
+                    <p class="job-employer">{{ j.employer || 'Employer' }}</p>
+                    <p class="job-desc">{{ j.required_skills ? 'Skills: ' + j.required_skills : 'No description provided.' }}</p>
                     <div class="job-meta">
-                        <span v-if="j.location">📍 {{ j.location }}</span>
-                        <span v-if="j.salary_range">💰 {{ j.salary_range }}</span>
+                        <span>📅 {{ j.deadline ? new Date(j.deadline).toLocaleDateString() : 'No deadline' }}</span>
                         <span>👥 {{ j.vacancies || 1 }} vacancy(ies)</span>
                     </div>
                     <button

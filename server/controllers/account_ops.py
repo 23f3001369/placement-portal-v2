@@ -40,7 +40,7 @@ class AccountManager:
         )
         db.session.add(record)
         db.session.commit()
-        cache_delete('seekers:overview')
+        cache_delete('seekers:overview', 'stats:admin')
         return 'Seeker account created.'
 
     def signup_sponsor(self, payload):
@@ -61,7 +61,7 @@ class AccountManager:
         )
         db.session.add(company)
         db.session.commit()
-        cache_delete('firms:admin')
+        cache_delete('firms:admin', 'stats:admin')
         return 'Sponsor account created.'
 
     # ── Login ─────────────────────────────────────────────────────────────
@@ -148,7 +148,7 @@ class AccountManager:
             _missing('Seeker', uid)
         record.is_blocked = state
         db.session.commit()
-        cache_delete('seekers:overview')
+        cache_delete('seekers:overview', 'stats:admin')
         return {'id': record.id, 'is_suspended': record.is_blocked}
 
     def seeker_update(self, uid, updates, cv_file=None):
@@ -229,12 +229,13 @@ class AccountManager:
         except ValueError:
             raise ValueError('Invalid review flag')
 
+        cache_delete('firms:admin', 'firms:public', 'stats:admin')
+
         if company.review_flag != ReviewMark.UNCHECKED:
-            raise RuntimeError('Review decision already made')
+            return {'id': company.id, 'approval_status': company.review_flag.value}
 
         company.review_flag = parsed
         db.session.commit()
-        cache_delete('firms:admin', 'firms:public')
         return {'id': company.id, 'approval_status': parsed.value}
 
     def firm_block(self, uid, state):
@@ -245,7 +246,7 @@ class AccountManager:
             raise ValueError('Cannot block an unapproved firm')
         company.is_blocked = state
         db.session.commit()
-        cache_delete('firms:admin', 'firms:public')
+        cache_delete('firms:admin', 'firms:public', 'stats:admin')
         return {'id': company.id, 'is_suspended': state}
 
     def firm_update(self, uid, updates):

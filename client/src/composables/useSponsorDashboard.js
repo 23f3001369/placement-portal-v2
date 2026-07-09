@@ -4,7 +4,7 @@ import { useApi } from './useApi'
 import { useAuth } from './useAuth'
 
 const JOB_STATE = Object.freeze({
-    OPEN: 'open', CLOSED: 'closed', PENDING: 'pending', REJECTED: 'rejected'
+    OPEN: 'active', CLOSED: 'frozen', PENDING: 'pending_review', REJECTED: 'declined'
 })
 
 function formatLocalDate(raw) {
@@ -18,6 +18,7 @@ export function useSponsorDashboard() {
     const router = useRouter()
     const { error, successMsg, loading, get, post, patch, autoDismiss } = useApi()
     const { logout } = useAuth()
+
     const profile = ref(null)
     const stats = ref(null)
     const enrollments = ref(null)
@@ -35,6 +36,8 @@ export function useSponsorDashboard() {
     const jobToClose = ref(null)
     const exportingCSV = ref(false)
     const exportingMonthlyReport = ref(false)
+    const hiringSearch = ref('')
+
     async function loadProfile() {
         const data = await get('/employer/profile')
         if (data) profile.value = data
@@ -106,7 +109,7 @@ export function useSponsorDashboard() {
 
     async function closeJob() {
         if (!jobToClose.value) return
-        const result = await patch(`/employer/job/${jobToClose.value.id}`, { approval_status: 'closed' })
+        const result = await patch(`/employer/job/${jobToClose.value.id}`, { approval_status: 'frozen' })
         if (result) {
             jobToClose.value = null
             await loadProfile()
@@ -155,8 +158,20 @@ export function useSponsorDashboard() {
     const filteredEnrollments = computed(() => {
         if (!enrollments.value) return []
         if (!appSearch.value) return enrollments.value
+        const q = appSearch.value.toLowerCase()
         return enrollments.value.filter(a =>
-            a.job_title.toLowerCase().includes(appSearch.value.toLowerCase())
+            (a.job_title || '').toLowerCase().includes(q) ||
+            (a.candidate_name || '').toLowerCase().includes(q)
+        )
+    })
+
+    const filteredHirings = computed(() => {
+        if (!hirings.value) return []
+        if (!hiringSearch.value) return hirings.value
+        const q = hiringSearch.value.toLowerCase()
+        return hirings.value.filter(h =>
+            (h.candidate_name || '').toLowerCase().includes(q) ||
+            (h.job_title || '').toLowerCase().includes(q)
         )
     })
 
@@ -176,7 +191,7 @@ export function useSponsorDashboard() {
         confirmCloseJob, closeJob, createJob,
         exportCSV, monthlyReport,
         filteredOpenJobs, filteredClosedJobs, pendingJobs, rejectedJobs,
-        filteredEnrollments,
+        filteredEnrollments, filteredHirings, hiringSearch,
         formatLocalDate, JOB_STATE
     }
 }

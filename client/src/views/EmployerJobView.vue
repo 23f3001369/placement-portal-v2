@@ -11,17 +11,17 @@
     const jobs = ref([])
     const showForm = ref(false)
     const editingId = ref(null)
-    const form = ref({ title: '', description: '', location: '', job_type: 'full-time', salary_range: '', vacancies: 1 })
+    const form = ref({ title: '', description: '', deadline: '', vacancies: 1, required_skills: '', min_gpa: 0, eligible_branches: '', eligible_graduation_years: '' })
     const error = ref(null)
 
     onMounted(async () => {
-        const res = await get('/employer/jobs')
+        const res = await get('/employer/jobs', d => d.jobs || [])
         if (res) jobs.value = res
     })
 
     function openCreate() {
         editingId.value = null
-        form.value = { title: '', description: '', location: '', job_type: 'full-time', salary_range: '', vacancies: 1 }
+        form.value = { title: '', description: '', deadline: '', vacancies: 1, required_skills: '', min_gpa: 0, eligible_branches: '', eligible_graduation_years: '' }
         showForm.value = true
         error.value = null
     }
@@ -31,10 +31,12 @@
         form.value = {
             title: job.title,
             description: job.description || '',
-            location: job.location || '',
-            job_type: job.job_type || 'full-time',
-            salary_range: job.salary_range || '',
-            vacancies: job.vacancies || 1
+            deadline: job.deadline || '',
+            vacancies: job.vacancies || 1,
+            required_skills: job.required_skills || '',
+            min_gpa: job.min_gpa || 0,
+            eligible_branches: job.eligible_branches || '',
+            eligible_graduation_years: job.eligible_graduation_years || ''
         }
         showForm.value = true
         error.value = null
@@ -51,7 +53,7 @@
         }
         if (res) {
             showForm.value = false
-            const j = await get('/employer/jobs')
+            const j = await get('/employer/jobs', d => d.jobs || [])
             if (j) jobs.value = j
         }
     }
@@ -60,7 +62,7 @@
         if (!confirm('Delete this job listing?')) return
         const res = await post(`/employer/jobs/${jobId}/delete`, {})
         if (res) {
-            const j = await get('/employer/jobs')
+            const j = await get('/employer/jobs', d => d.jobs || [])
             if (j) jobs.value = j
         }
     }
@@ -94,29 +96,32 @@
                         <input v-model="form.title" type="text" class="form-input" required/>
                     </div>
                     <div class="form-field">
-                        <label class="form-label">Location</label>
-                        <input v-model="form.location" type="text" class="form-input"/>
-                    </div>
-                    <div class="form-field">
-                        <label class="form-label">Job Type</label>
-                        <select v-model="form.job_type" class="form-input">
-                            <option value="full-time">Full-Time</option>
-                            <option value="part-time">Part-Time</option>
-                            <option value="internship">Internship</option>
-                            <option value="contract">Contract</option>
-                        </select>
-                    </div>
-                    <div class="form-field">
-                        <label class="form-label">Salary Range</label>
-                        <input v-model="form.salary_range" type="text" class="form-input" placeholder="e.g. $50k-$70k"/>
+                        <label class="form-label">Deadline</label>
+                        <input v-model="form.deadline" type="datetime-local" class="form-input" required/>
                     </div>
                     <div class="form-field">
                         <label class="form-label">Vacancies</label>
-                        <input v-model="form.vacancies" type="number" min="1" class="form-input" required/>
+                        <input v-model.number="form.vacancies" type="number" min="1" class="form-input" required/>
+                    </div>
+                    <div class="form-field">
+                        <label class="form-label">Min GPA</label>
+                        <input v-model.number="form.min_gpa" type="number" step="0.1" min="0" max="10" class="form-input" required/>
+                    </div>
+                    <div class="form-field">
+                        <label class="form-label">Eligible Departments</label>
+                        <input v-model="form.eligible_branches" type="text" class="form-input" placeholder="CSE,IT,AIML" required/>
+                    </div>
+                    <div class="form-field">
+                        <label class="form-label">Skills Required</label>
+                        <input v-model="form.required_skills" type="text" class="form-input" placeholder="Python,JavaScript,SQL" required/>
+                    </div>
+                    <div class="form-field">
+                        <label class="form-label">Eligible Graduation Years</label>
+                        <input v-model="form.eligible_graduation_years" type="text" class="form-input" placeholder="2025,2026" required/>
                     </div>
                     <div class="form-field full-width">
                         <label class="form-label">Description</label>
-                        <textarea v-model="form.description" class="form-input" rows="4"></textarea>
+                        <textarea v-model="form.description" class="form-input" rows="4" required></textarea>
                     </div>
                     <div class="form-actions full-width">
                         <button type="submit" class="btn btn-save">{{ editingId ? 'Update' : 'Create' }}</button>
@@ -129,15 +134,14 @@
             <div class="table-container">
                 <table class="data-table">
                     <thead>
-                        <tr><th>Title</th><th>Location</th><th>Type</th><th>Vacancies</th><th>Salary</th><th>Actions</th></tr>
+                        <tr><th>Title</th><th>Deadline</th><th>Vacancies</th><th>Status</th><th>Actions</th></tr>
                     </thead>
                     <tbody>
                         <tr v-for="j in jobs" :key="j.id">
                             <td>{{ j.title }}</td>
-                            <td>{{ j.location || '—' }}</td>
-                            <td>{{ j.job_type || '—' }}</td>
+                            <td>{{ j.deadline ? new Date(j.deadline).toLocaleDateString() : '—' }}</td>
                             <td>{{ j.vacancies || '—' }}</td>
-                            <td>{{ j.salary_range || '—' }}</td>
+                            <td>{{ j.status || '—' }}</td>
                             <td class="actions-cell">
                                 <button class="btn btn-sm btn-edit" @click="openEdit(j)">Edit</button>
                                 <button class="btn btn-sm btn-danger" @click="deleteJob(j.id)">Delete</button>

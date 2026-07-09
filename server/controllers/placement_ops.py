@@ -146,6 +146,41 @@ class PlacementOps:
 
         raise ValueError('Invalid transition')
 
+    def modify(self, sponsor_id, oid, payload):
+        posting = Opportunity.query.get(oid)
+        if posting is None:
+            _missing('Posting', oid)
+        if posting.firm_id != sponsor_id:
+            raise PermissionError('Unauthorized')
+
+        fields = {
+            'title': 'role_label',
+            'description': 'description',
+            'deadline': 'deadline',
+            'vacancies': 'slot_limit',
+            'required_skills': 'skill_req',
+            'min_gpa': 'grade_floor',
+            'eligible_branches': 'valid_fields',
+            'eligible_graduation_years': 'valid_batches',
+        }
+        changed = False
+        for front, col in fields.items():
+            val = payload.get(front)
+            if val is not None:
+                if col == 'deadline':
+                    val = datetime.fromisoformat(val)
+                elif col == 'slot_limit':
+                    val = int(val)
+                elif col == 'grade_floor':
+                    val = float(val)
+                setattr(posting, col, val)
+                changed = True
+        if changed:
+            db.session.commit()
+            cache_delete('postings:public', 'postings:admin')
+            return 'Opportunity updated.'
+        return 'Nothing to update.'
+
     def toggle(self, sponsor_id, oid, new_phase):
         posting = Opportunity.query.get(oid)
         if posting is None:
@@ -339,8 +374,8 @@ class PlacementOps:
                 f'Grade {profile.grade_avg} below minimum {posting.grade_floor}'
             )
 
-        depts = [x.strip() for x in posting.valid_fields.split(',')]
-        if profile.study_field not in depts:
+        depts = [x.strip().lower() for x in posting.valid_fields.split(',')]
+        if profile.study_field.lower() not in depts:
             raise ValueError(f'{profile.study_field} not eligible')
 
         years = [y.strip() for y in posting.valid_batches.split(',')]
