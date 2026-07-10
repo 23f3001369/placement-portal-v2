@@ -1,9 +1,10 @@
 <script setup>
+    // redirect — admin details are shown in the dashboard itself
     import { onMounted } from 'vue'
     import { useRouter } from 'vue-router'
 
     const router = useRouter()
-    onMounted(() => router.replace({ name: 'root-home' }))
+    onMounted(() => router.replace({ name: 'admin-home' }))
 </script>
 <template><div class="redirect-msg">Redirecting to dashboard...</div></template>
 <style scoped>

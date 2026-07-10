@@ -1,18 +1,18 @@
 from mail import mail
-from models import Request, RequestStage, Firm, ReviewMark, Identity, IdentityRole
+from models import Application, AppStatus, Company, ReviewStatus, User, UserRole, Job, JobStatus
 from flask_mail import Message
 from celery import shared_task
 from datetime import datetime, timedelta
-from controllers.doc_ops import ReportFactory
+from controllers.doc_ops import DocService
 import csv
 import io
 
-doc_engine = ReportFactory()
+doc_svc = DocService()
 
 
 @shared_task(ignore_result=False, name='task_remind_interviews')
 def interview_reminder():
-    entries = Request.query.filter_by(stage=RequestStage.INTERVIEW_SET).all()
+    entries = Application.query.filter_by(stage=AppStatus.INTERVIEW_SET).all()
     sent = 0
 
     for app in entries:
@@ -23,13 +23,13 @@ def interview_reminder():
             continue
 
         msg = Message(
-            subject=f'Interview: {app.participant.identity.name} for {app.opening.role_label}',
-            recipients=[app.participant.identity.email],
+            subject=f'Interview: {app.student.user.name} for {app.job.role_label}',
+            recipients=[app.student.user.email],
             body=(
-                f'Hi {app.participant.identity.name},\n\n'
+                f'Hi {app.student.user.name},\n\n'
                 f'Reminder: interview in <24 hours.\n'
-                f'Role: {app.opening.role_label}\n'
-                f'Firm: {app.opening.sponsor.identity.name}\n'
+                f'Role: {app.job.role_label}\n'
+                f'Company: {app.job.company.user.name}\n'
                 f'Date: {app.interview_at.strftime("%d %b %Y")}\n'
                 f'Time: {app.interview_at.strftime("%I:%M %p")}\n'
                 f'Venue: {app.meeting_venue}\n\n'
@@ -42,15 +42,57 @@ def interview_reminder():
     return {'message': f'{sent} reminders sent'}
 
 
+@shared_task(ignore_result=False, name='task_deadline_reminder')
+def deadline_reminder():
+    now = datetime.now()
+    soon = now + timedelta(days=1)
+    drives = Job.query.filter(
+        Job.phase == JobStatus.ACTIVE,
+        Job.deadline >= now,
+        Job.deadline <= soon
+    ).all()
+    if not drives:
+        return {'message': 'No deadlines approaching'}
+
+    sent = 0
+    for student in User.query.filter_by(category=UserRole.STUDENT).all():
+        profile = student.student_profile
+        if profile is None or profile.is_blocked:
+            continue
+        applied_ids = {r.job_id for r in profile.applications}
+        upcoming = [d for d in drives if d.id not in applied_ids]
+        if not upcoming:
+            continue
+
+        lines = [f'Hi {student.name},\n',
+                 f'Reminder: the following drives have deadlines within 24 hours:\n']
+        for d in upcoming:
+            lines.append(
+                f'- {d.role_label} at {d.company.user.name} '
+                f'(Deadline: {d.deadline.strftime("%d %b %Y %I:%M %p")})'
+            )
+        lines.append('\nApply now on the Placement Portal!\nCareer Committee')
+
+        msg = Message(
+            subject='Placement deadline reminder',
+            recipients=[student.email],
+            body='\n'.join(lines)
+        )
+        mail.send(msg)
+        sent += 1
+
+    return {'message': f'{sent} deadline reminders sent'}
+
+
 @shared_task(ignore_result=False, name='task_monthly_placement_report')
 def monthly_placement_report(company_id=None, admin_only=False):
     now = datetime.utcnow()
-    month = 12 if now.month == 1 else now.month - 1
-    year = now.year - 1 if now.month == 1 else now.year
-    label = datetime(year, month, 1).strftime('%B %Y')
+    month = now.month
+    year = now.year
+    label = now.strftime('%B %Y')
 
     if admin_only:
-        path = doc_engine.admin_report(month, year)
+        path = doc_svc.admin_report(month, year)
         msg = Message(
             subject=f'Admin Report: {label}',
             recipients=['admin@mail.com'],
@@ -62,31 +104,31 @@ def monthly_placement_report(company_id=None, admin_only=False):
         return {'message': f'Admin report: {label}'}
 
     if company_id:
-        org = Firm.query.get(company_id)
-        if not org:
-            raise LookupError('Firm not found')
-        path = doc_engine.sponsor_report(org, month, year)
+        company = Company.query.get(company_id)
+        if not company:
+            raise LookupError('Company not found')
+        path = doc_svc.company_report(company, month, year)
         msg = Message(
             subject=f'Report: {label}',
-            recipients=[org.identity.email],
+            recipients=[company.user.email],
             body=f'Monthly report for {label} attached.\n\nCareer Committee'
         )
         with open(path, 'rb') as f:
             msg.attach(f'report_{label}.pdf', 'application/pdf', f.read())
         mail.send(msg)
     else:
-        for org in Firm.query.filter_by(review_flag=ReviewMark.CLEARED).all():
-            path = doc_engine.sponsor_report(org, month, year)
+        for company in Company.query.filter_by(review_flag=ReviewStatus.CLEARED).all():
+            path = doc_svc.company_report(company, month, year)
             msg = Message(
                 subject=f'Report: {label}',
-                recipients=[org.identity.email],
+                recipients=[company.user.email],
                 body=f'Monthly report for {label} attached.\n\nCareer Committee'
             )
             with open(path, 'rb') as f:
                 msg.attach(f'report_{label}.pdf', 'application/pdf', f.read())
             mail.send(msg)
 
-        path = doc_engine.admin_report(month, year)
+        path = doc_svc.admin_report(month, year)
         msg = Message(
             subject=f'Admin Report: {label}',
             recipients=['admin@mail.com'],
@@ -101,45 +143,46 @@ def monthly_placement_report(company_id=None, admin_only=False):
 
 @shared_task(ignore_result=False, name='task_export_csv')
 def export_csv(user_id, role):
-    person = Identity.query.get(user_id)
+    person = User.query.get(user_id)
     if not person:
         raise LookupError('Account not found')
 
     buf = io.StringIO()
     writer = csv.writer(buf)
 
-    if role == IdentityRole.SEEKER.value:
-        profile = person.seeker_ref
-        writer.writerow(['App ID', 'Firm', 'Role', 'Date', 'Stage', 'Interview', 'Venue', 'Notes'])
-        for app in profile.requests:
+    if role == UserRole.STUDENT.value:
+        profile = person.student_profile
+        writer.writerow(['Student ID', 'Company', 'Role', 'Apply Date', 'Stage', 'Interview Date', 'Joining Date', 'Salary', 'Remarks'])
+        for app in profile.applications:
             writer.writerow([
-                app.id,
-                app.opening.sponsor.identity.name,
-                app.opening.role_label,
+                profile.id,
+                app.job.company.user.name,
+                app.job.role_label,
                 app.registered_on.strftime('%d %b %Y'),
                 app.stage.value,
                 app.interview_at.strftime('%d %b %Y %H:%M') if app.interview_at else '',
-                app.meeting_venue or '',
+                app.start_date.strftime('%d %b %Y') if app.stage == AppStatus.OFFER_ACCEPTED and app.start_date else '',
+                app.compensation if app.stage == AppStatus.OFFER_ACCEPTED else '',
                 app.remarks or ''
             ])
-        filename = f'seeker_apps_{profile.id}.csv'
+        filename = f'student_apps_{profile.id}.csv'
         subject = 'Application History Export'
 
-    elif role == IdentityRole.SPONSOR.value:
-        org = person.sponsor_ref
+    elif role == UserRole.COMPANY.value:
+        org = person.company_profile
         writer.writerow(['App ID', 'Candidate', 'Role', 'Date', 'Stage', 'Salary', 'Start'])
-        for posting in org.opportunities:
-            for app in posting.requests:
+        for posting in org.jobs:
+            for app in posting.applications:
                 writer.writerow([
                     app.id,
-                    app.participant.identity.name,
+                    app.student.user.name,
                     posting.role_label,
                     app.registered_on.strftime('%d %b %Y'),
                     app.stage.value,
                     app.compensation or '',
                     app.start_date.strftime('%d %b %Y') if app.start_date else ''
                 ])
-        filename = f'sponsor_apps_{org.id}.csv'
+        filename = f'company_apps_{org.id}.csv'
         subject = 'Candidate Applications Export'
 
     else:

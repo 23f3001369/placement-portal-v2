@@ -1,16 +1,21 @@
+import logging
 from flask_jwt_extended import create_access_token
-from models import db, Identity, Seeker, Firm, IdentityRole, ReviewMark
+from models import db, User, Student, Company, UserRole, ReviewStatus
 from security import encode_password, verify_password
 from cache import fetch_cached as cache_get, store_cached as cache_set, drop_cache as cache_delete
 import os
+
+logger = logging.getLogger('portal')
 
 
 def _missing(label, ident):
     raise LookupError(f'{label} #{ident} not found')
 
 
+# maps incoming json field names to actual model column names
+# kept this way because the frontend sends snake_case but the db
+# schema uses different naming (legacy migration artifact)
 FIELD_MAP = {
-    'contact_email': 'official_email',
     'about': 'overview',
     'industry': 'sector',
     'location': 'region',
@@ -18,56 +23,63 @@ FIELD_MAP = {
 }
 
 
-class AccountManager:
+class UserService:
 
-    # ── Registration ──────────────────────────────────────────────────────
-
-    def signup_seeker(self, payload):
-        person = Identity(
+    def signup_student(self, payload):
+        pwd = payload.get('password', '')
+        if len(pwd) < 6:
+            raise ValueError('Password must be at least 6 characters')
+        person = User(
             name=payload['name'],
             email=payload['email'],
-            category=IdentityRole.SEEKER
+            category=UserRole.STUDENT
         )
-        person.password_digest = encode_password(payload['password'])
+        person.password_digest = encode_password(pwd)
         db.session.add(person)
         db.session.flush()
 
-        record = Seeker(
-            identity_id=person.id,
+        record = Student(
+            user_id=person.id,
             grade_avg=float(payload['gpa']),
             study_field=payload['department'],
             batch_year=int(payload['grad_year'])
         )
         db.session.add(record)
         db.session.commit()
-        cache_delete('seekers:overview', 'stats:admin')
-        return 'Seeker account created.'
 
-    def signup_sponsor(self, payload):
-        person = Identity(
+        # invalidate caches so admin dashboard reflects new count
+        cache_delete('students:overview', 'stats:admin')
+        logger.info(f'student registered: {payload["email"]}')
+        return 'Student account created.'
+
+
+    def signup_company(self, payload):
+        pwd = payload.get('password', '')
+        if len(pwd) < 6:
+            raise ValueError('Password must be at least 6 characters')
+        person = User(
             name=payload['name'],
             email=payload['email'],
-            category=IdentityRole.SPONSOR
+            category=UserRole.COMPANY
         )
-        person.password_digest = encode_password(payload['password'])
+        person.password_digest = encode_password(pwd)
         db.session.add(person)
         db.session.flush()
 
-        company = Firm(
-            identity_id=person.id,
+        company = Company(
+            user_id=person.id,
             official_email=payload['contact_email'],
             sector=payload['industry'],
             overview=payload['about']
         )
         db.session.add(company)
         db.session.commit()
-        cache_delete('firms:admin', 'stats:admin')
-        return 'Sponsor account created.'
-
-    # ── Login ─────────────────────────────────────────────────────────────
+        cache_delete('companies:admin', 'stats:admin')
+        logger.info(f"company registered: {payload['email']} (pending approval)")
+        return 'Company account created.'
 
     def login(self, payload):
-        person = Identity.query.filter_by(email=payload['email']).first()
+        person = User.query.filter_by(email=payload['email']).first()
         if person is None:
             raise ValueError('Invalid email or password.')
         if not verify_password(person.password_digest, payload['password']):
@@ -79,33 +91,38 @@ class AccountManager:
             identity=str(person.id),
             additional_claims={'role': person.category.value}
         )
+        logger.info(f"login: {payload['email']} ({person.category.value})")
         return {'access_token': token, 'role': person.category.value}
 
     def _guard(self, person):
-        if person.category == IdentityRole.SEEKER:
-            if person.seeker_ref.is_blocked:
+        # pre-login checks — handles suspended accounts and pending reviews
+        if person.category == UserRole.STUDENT:
+            ref = person.student_profile
+            if ref is None:
+                raise PermissionError('Profile not found.')
+            if ref.is_blocked:
                 raise PermissionError('This account has been suspended.')
-        elif person.category == IdentityRole.SPONSOR:
-            company = person.sponsor_ref
-            if company.is_blocked:
+        elif person.category == UserRole.COMPANY:
+            c = person.company_profile
+            if c is None:
+                raise PermissionError('Profile not found.')
+            if c.is_blocked:
                 raise PermissionError('This account has been suspended.')
-            if company.review_flag == ReviewMark.UNCHECKED:
+            if c.review_flag == ReviewStatus.UNCHECKED:
                 raise PermissionError('Registration is pending review.')
-            if company.review_flag == ReviewMark.DENIED:
+            if c.review_flag == ReviewStatus.DENIED:
                 raise PermissionError('Contact administrator.')
 
-    # ── Seeker ────────────────────────────────────────────────────────────
-
-    def seeker_detail(self, uid):
-        record = Seeker.query.get(uid)
+    def student_detail(self, uid):
+        record = Student.query.get(uid)
         if record is None:
-            _missing('Seeker', uid)
+            _missing('Student', uid)
 
         placement = None
-        if record.assignment:
-            p = record.assignment
+        if record.hire:
+            p = record.hire
             placement = {
-                'company_name': p.sponsor.identity.name,
+                'employer_name': p.company.user.name,
                 'job_title': p.role_label,
                 'salary': p.compensation,
                 'joining_date': p.start_date.isoformat() if p.start_date else None
@@ -113,8 +130,8 @@ class AccountManager:
 
         return {
             'id': record.id,
-            'name': record.identity.name,
-            'email': record.identity.email,
+            'name': record.user.name,
+            'email': record.user.email,
             'gpa': record.grade_avg,
             'department': record.study_field,
             'grad_year': record.batch_year,
@@ -124,37 +141,39 @@ class AccountManager:
             'hiring': placement
         }
 
-    def seeker_roster(self):
-        rows = Seeker.query.with_entities(
-            Seeker.id,
-            Identity.name.label('name'),
-            Seeker.grade_avg,
-            Seeker.study_field,
-            Seeker.is_blocked
-        ).join(Identity).all()
+    def student_roster(self):
+        rows = Student.query.with_entities(
+            Student.id,
+            User.name.label('name'),
+            Student.grade_avg,
+            Student.study_field,
+            Student.is_blocked
+        ).join(User).all()
 
-        data = {'candidateData': [{
+        data = {'studentData': [{
             'id': r.id, 'name': r.name, 'gpa': r.grade_avg,
             'department': r.study_field, 'isSuspended': r.is_blocked
         } for r in rows]}
 
         if rows:
-            cache_set('seekers:overview', data, 900)
+            cache_set('students:overview', data, 900)
         return data
 
-    def seeker_block(self, uid, state):
-        record = Seeker.query.get(uid)
+    def student_block(self, uid, state):
+        record = Student.query.get(uid)
         if record is None:
-            _missing('Seeker', uid)
+            _missing('Student', uid)
         record.is_blocked = state
         db.session.commit()
-        cache_delete('seekers:overview', 'stats:admin')
+        cache_delete('students:overview', 'stats:admin')
+        verb = 'suspended' if state else 'restored'
+        logger.info(f'student {uid} {verb}')
         return {'id': record.id, 'is_suspended': record.is_blocked}
 
-    def seeker_update(self, uid, updates, cv_file=None):
-        record = Seeker.query.get(uid)
+    def student_update(self, uid, updates, cv_file=None):
+        record = Student.query.get(uid)
         if record is None:
-            _missing('Seeker', uid)
+            _missing('Student', uid)
         if record.is_blocked:
             raise RuntimeError('Cannot modify a blocked account')
 
@@ -175,22 +194,21 @@ class AccountManager:
         db.session.commit()
         return {'updated_data': updates}
 
-    # ── Firm ──────────────────────────────────────────────────────────────
 
-    def firm_roster(self, admin_only=False):
-        key = 'firms:admin' if admin_only else 'firms:public'
+    def company_roster(self, admin_only=False):
+        key = 'companies:admin' if admin_only else 'companies:public'
         cached = cache_get(key)
         if cached is not None:
             return cached
 
         query = (
-            Firm.query.all()
+            Company.query.all()
             if admin_only
-            else Firm.query.filter_by(review_flag=ReviewMark.CLEARED, is_blocked=False).all()
+            else Company.query.filter_by(review_flag=ReviewStatus.CLEARED, is_blocked=False).all()
         )
 
-        data = {'employerData': [{
-            'id': f.id, 'name': f.identity.name, 'industry': f.sector,
+        data = {'companyData': [{
+            'id': f.id, 'name': f.user.name, 'industry': f.sector,
             'isApproved': f.review_flag.value, 'isSuspended': f.is_blocked
         } for f in query]}
 
@@ -198,14 +216,14 @@ class AccountManager:
             cache_set(key, data, 600)
         return data
 
-    def firm_detail(self, uid):
-        company = Firm.query.get(uid)
+    def company_detail(self, uid):
+        company = Company.query.get(uid)
         if company is None:
-            _missing('Firm', uid)
+            _missing('Company', uid)
 
         return {
             'id': company.id,
-            'name': company.identity.name,
+            'name': company.user.name,
             'contact_email': company.official_email,
             'about': company.overview,
             'industry': company.sector,
@@ -217,49 +235,50 @@ class AccountManager:
                 'id': v.id, 'title': v.role_label,
                 'status': v.phase.value, 'deadline': v.deadline.isoformat(),
                 'vacancies': v.slot_limit
-            } for v in company.opportunities]
+            } for v in company.jobs]
         }
 
-    def firm_approve(self, uid, flag):
-        company = Firm.query.get(uid)
+    def company_approve(self, uid, flag):
+        company = Company.query.get(uid)
         if company is None:
-            _missing('Firm', uid)
+            _missing('Company', uid)
         try:
-            parsed = ReviewMark(flag)
+            parsed = ReviewStatus(flag)
         except ValueError:
             raise ValueError('Invalid review flag')
 
-        cache_delete('firms:admin', 'firms:public', 'stats:admin')
+        cache_delete('companies:admin', 'companies:public', 'stats:admin')
 
-        if company.review_flag != ReviewMark.UNCHECKED:
+        if company.review_flag != ReviewStatus.UNCHECKED:
+            logger.warning(f'company {uid} already processed (status={company.review_flag.value})')
             return {'id': company.id, 'approval_status': company.review_flag.value}
 
         company.review_flag = parsed
         db.session.commit()
+        logger.info(f'company {uid} review set to {parsed.value}')
         return {'id': company.id, 'approval_status': parsed.value}
 
-    def firm_block(self, uid, state):
-        company = Firm.query.get(uid)
+    def company_block(self, uid, state):
+        company = Company.query.get(uid)
         if company is None:
-            _missing('Firm', uid)
-        if company.review_flag != ReviewMark.CLEARED:
+            _missing('Company', uid)
+        if company.review_flag != ReviewStatus.CLEARED:
             raise ValueError('Cannot block an unapproved firm')
         company.is_blocked = state
         db.session.commit()
-        cache_delete('firms:admin', 'firms:public', 'stats:admin')
+        cache_delete('companies:admin', 'companies:public', 'stats:admin')
+        verb = 'blocked' if state else 'unblocked'
+        logger.info(f'company {uid} {verb}')
         return {'id': company.id, 'is_suspended': state}
 
-    def firm_update(self, uid, updates):
-        company = Firm.query.get(uid)
+    def company_update(self, uid, updates):
+        company = Company.query.get(uid)
         if company is None:
-            _missing('Firm', uid)
+            _missing('Company', uid)
 
         for req_key, model_attr in FIELD_MAP.items():
             if req_key in updates:
                 setattr(company, model_attr, updates[req_key])
-
-        if 'name' in updates:
-            company.identity.name = updates['name']
 
         db.session.commit()
         return {'updated_data': updates}

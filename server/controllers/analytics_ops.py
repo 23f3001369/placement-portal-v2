@@ -1,8 +1,8 @@
 from models import (
-    Seeker, Firm, Opportunity, OpportunityPhase, Request,
-    Confirmation, ReviewMark, db, RequestStage
+    Student, Company, Job, JobStatus, Application,
+    Hire, ReviewStatus, db, AppStatus
 )
-from cache import fetch_cached as cache_get, store_cached as cache_set
+from cache import fetch_cached as cache_get, store_cached as cache_set, drop_cache as cache_delete
 
 
 def _missing(label, ident):
@@ -17,6 +17,7 @@ def _sum_if(column):
     return db.session.query(db.func.sum(column)).scalar() or 0
 
 
+
 def _count_join(model_a, model_b, join_on, extra_filter=None):
     q = db.session.query(db.func.count(model_a.id)).join(model_b, join_on)
     if extra_filter is not None:
@@ -24,32 +25,36 @@ def _count_join(model_a, model_b, join_on, extra_filter=None):
     return q.scalar()
 
 
-class MetricCollector:
+class StatsService:
 
     def overview(self):
+        # admin dashboard stats — cached for 15 minutes since data doesn't
+        # change frequently enough to warrant a fresh query every page load
         cached = cache_get('stats:admin')
         if cached is not None:
             return cached
 
-        ts = _total(Seeker)
-        tbs = Seeker.query.filter_by(is_blocked=True).count()
-        tf = _total(Firm)
-        tbf = Firm.query.filter_by(is_blocked=True).count()
-        cf = Firm.query.filter_by(review_flag=ReviewMark.CLEARED).count()
-        tp = _total(Opportunity)
-        open_slots = _sum_if(Opportunity.slot_limit)
-        dp = Opportunity.query.filter_by(phase=OpportunityPhase.DECLINED).count()
-        ta = _total(Request)
-        ra = Request.query.filter_by(stage=RequestStage.REFUSED).count()
-        ia = Request.query.filter_by(stage=RequestStage.REGISTERED).count()
-        tpl = _total(Confirmation)
+        ts = _total(Student)
+        tbs = Student.query.filter_by(is_blocked=True).count()
+        tf = _total(Company)
+        tbf = Company.query.filter_by(is_blocked=True).count()
+        cf = Company.query.filter_by(review_flag=ReviewStatus.CLEARED).count()
+        tp = _total(Job)
+        open_slots = _sum_if(Job.slot_limit)
+        dp = Job.query.filter_by(phase=JobStatus.DECLINED).count()
+        ta = _total(Application)
+        ra = Application.query.filter_by(stage=AppStatus.REFUSED).count()
+        ia = Application.query.filter_by(stage=AppStatus.APPLIED).count()
+        tpl = _total(Hire)
         avg_sal = db.session.query(
-            db.func.avg(Confirmation.compensation)
+            db.func.avg(Hire.compensation)
         ).scalar()
-        top_sal = Confirmation.query.order_by(
-            Confirmation.compensation.desc()
+        top_sal = Hire.query.order_by(
+            Hire.compensation.desc()
         ).first()
 
+        # compute "in process" as total minus refused minus applied
+        # this gives a rough sense of how many are actively being processed
         result = {
             'message': 'Admin Dashboard',
             'candidateData': {
@@ -81,16 +86,16 @@ class MetricCollector:
         cache_set('stats:admin', result, 900)
         return result
 
-    def per_posting(self, oid):
-        posting = Opportunity.query.get(oid)
-        if posting is None:
-            _missing('Posting', oid)
+    def per_job(self, oid):
+        job = Job.query.get(oid)
+        if job is None:
+            _missing('Job', oid)
 
-        total = Request.query.filter_by(opportunity_id=oid).count()
-        accepted = Request.query.filter_by(
-            opportunity_id=oid, stage=RequestStage.OFFER_ACCEPTED
+        total = Application.query.filter_by(job_id=oid).count()
+        accepted = Application.query.filter_by(
+            job_id=oid, stage=AppStatus.OFFER_ACCEPTED
         ).count()
-        hired = Confirmation.query.filter_by(opportunity_id=oid).count()
+        hired = Hire.query.filter_by(job_id=oid).count()
 
         return {
             'total_applications': total,
@@ -98,36 +103,37 @@ class MetricCollector:
             'total_placements': hired
         }
 
-    def per_sponsor(self, sponsor_id):
-        key = f'stats:sponsor:{sponsor_id}'
+
+    def per_company(self, company_id):
+        key = "stats:company:" + str(company_id)
         cached = cache_get(key)
         if cached is not None:
             return cached
 
-        org = Firm.query.get(sponsor_id)
-        if org is None:
-            _missing('Firm', sponsor_id)
+        company = Company.query.get(company_id)
+        if company is None:
+            _missing('Company', company_id)
 
-        total_postings = Opportunity.query.filter_by(firm_id=sponsor_id).count()
+        total_jobs = Job.query.filter_by(company_id=company_id).count()
         total_apps = _count_join(
-            Request, Opportunity,
-            Request.opportunity_id == Opportunity.id,
-            Opportunity.firm_id == sponsor_id
+            Application, Job,
+            Application.job_id == Job.id,
+            Job.company_id == company_id
         )
         shortlisted = _count_join(
-            Request, Opportunity,
-            Request.opportunity_id == Opportunity.id,
+            Application, Job,
+            Application.job_id == Job.id,
             db.and_(
-                Opportunity.firm_id == sponsor_id,
-                Request.stage == RequestStage.SHORTLISTED
+                Job.company_id == company_id,
+                Application.stage == AppStatus.SHORTLISTED
             )
         )
-        placements = Confirmation.query.filter_by(
-            sponsor_id=sponsor_id
+        placements = Hire.query.filter_by(
+            company_id=company_id
         ).count()
 
         result = {
-            'total_jobs': total_postings,
+            'total_jobs': total_jobs,
             'total_applications': total_apps,
             'shortlisted_count': shortlisted,
             'placements_count': placements

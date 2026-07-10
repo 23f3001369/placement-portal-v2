@@ -6,6 +6,8 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+# decorator that checks JWT role claim against the required role
+# used on every protected route across all blueprints
 def role_guard(required_role):
     def middleware(fn):
         @wraps(fn)

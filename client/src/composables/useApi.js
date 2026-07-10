@@ -1,6 +1,8 @@
 import { ref } from 'vue'
 import api from '../services/api'
 
+// common composable for all api calls
+// handles loading/error/success state for any component
 export function useApi() {
     const error = ref(null)
     const successMsg = ref(null)

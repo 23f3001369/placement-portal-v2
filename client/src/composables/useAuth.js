@@ -2,6 +2,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '../services/api'
 
+// auth helpers — reads token and role from localStorage
 export function useAuth() {
     const router = useRouter()
 

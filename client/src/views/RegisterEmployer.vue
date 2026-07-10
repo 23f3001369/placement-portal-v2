@@ -6,18 +6,56 @@
     const router = useRouter()
     const { post } = useApi()
 
-    const form = ref({ name: '', email: '', password: '', contact_email: '', industry: '', about: '' })
-    const error = ref(null)
-    const success = ref(null)
+    // form fields for employer registration — matches backend model
+    const firmReg = ref({
+        name: '', email: '', password: '',
+        contact_email: '', industry: '', about: ''
+    })
+    const regErr = ref(null)
+    const regOk = ref(null)
 
-    async function register() {
-        error.value = null
-        const res = await post('/gateway/register/employer', form.value)
+    // minimal password check — backend does the real validation
+    const MIN_PWD_LEN = 6
+
+    // submits the employer registration for admin approval
+    // admin needs to approve before they can log in
+    async function submitFirmReg() {
+        regErr.value = null
+
+        // front-end sanity checks before sending to server
+        const f = firmReg.value
+        if (!f.name?.trim()) {
+            regErr.value = 'Please enter the employer/recruiter name'
+            return
+        }
+        if (!f.email?.includes('@')) {
+            regErr.value = 'Enter a valid corporate email address'
+            return
+        }
+        if (!f.password || f.password.length < MIN_PWD_LEN) {
+            regErr.value = `Password must be at least ${MIN_PWD_LEN} characters`
+            return
+        }
+        if (!f.contact_email?.includes('@')) {
+            regErr.value = 'HR/contact email seems invalid'
+            return
+        }
+
+        const res = await post('/gateway/register/employer', {
+            name: f.name.trim(),
+            email: f.email.trim().toLowerCase(),
+            password: f.password,
+            contact_email: f.contact_email.trim().toLowerCase(),
+            industry: f.industry?.trim() || '',
+            about: f.about?.trim() || ''
+        })
+
         if (res) {
-            success.value = 'Registration successful! Access is pending administrative approval.'
-            setTimeout(() => router.push({ name: 'signin' }), 3000)
+            regOk.value = 'Registration submitted! Wait for admin approval before signing in.'
+            // redirect after delay so user sees the success message
+            setTimeout(() => router.push({ name: 'signin' }), 3500)
         } else {
-            error.value = 'Registration failed'
+            regErr.value = 'Registration failed — maybe this email is already registered?'
         }
     }
 </script>
@@ -28,34 +66,34 @@
             <h2 class="register-title">Employer Register</h2>
             <p class="register-subtitle">Register your organization to hire top candidates</p>
 
-            <form @submit.prevent="register" class="register-form">
+            <form @submit.prevent="submitFirmReg" class="register-form">
                 <div class="form-row">
                     <div class="form-field">
                         <label class="form-label">Employer / Recruiter Name</label>
-                        <input v-model="form.name" type="text" placeholder="Acme Inc." class="form-input" required/>
+                        <input v-model="firmReg.name" type="text" placeholder="Acme Inc." class="form-input" required/>
                     </div>
                     <div class="form-field">
                         <label class="form-label">Corporate Email (Login)</label>
-                        <input v-model="form.email" type="email" placeholder="hr@acme.com" class="form-input" required/>
+                        <input v-model="firmReg.email" type="email" placeholder="hr@acme.com" class="form-input" required/>
                     </div>
                 </div>
                 <div class="form-row">
                     <div class="form-field">
                         <label class="form-label">Password</label>
-                        <input v-model="form.password" type="password" placeholder="••••••••" class="form-input" required/>
+                        <input v-model="firmReg.password" type="password" placeholder="••••••••" class="form-input" required/>
                     </div>
                     <div class="form-field">
                         <label class="form-label">Contact / HR Email</label>
-                        <input v-model="form.contact_email" type="email" placeholder="contact@acme.com" class="form-input" required/>
+                        <input v-model="firmReg.contact_email" type="email" placeholder="contact@acme.com" class="form-input" required/>
                     </div>
                 </div>
                 <div class="form-field">
                     <label class="form-label">Industry Sector</label>
-                    <input v-model="form.industry" type="text" placeholder="Technology, Healthcare, Finance, etc." class="form-input" required/>
+                    <input v-model="firmReg.industry" type="text" placeholder="Technology, Healthcare, Finance, etc." class="form-input" required/>
                 </div>
                 <div class="form-field">
                     <label class="form-label">About the Employer</label>
-                    <textarea v-model="form.about" placeholder="Describe your employer's mission, values, and work culture..." class="form-input" rows="4" required></textarea>
+                    <textarea v-model="firmReg.about" placeholder="Describe your employer's mission, values, and work culture..." class="form-input" rows="4" required></textarea>
                 </div>
                 <div class="form-actions mt-4">
                     <button type="submit" class="btn btn-register">Request Registration</button>
@@ -63,8 +101,8 @@
                 </div>
             </form>
 
-            <p v-if="error" class="error-text">{{ error }}</p>
-            <p v-if="success" class="success-text">{{ success }}</p>
+            <p v-if="regErr" class="error-text">{{ regErr }}</p>
+            <p v-if="regOk" class="success-text">{{ regOk }}</p>
         </div>
     </div>
 </template>
